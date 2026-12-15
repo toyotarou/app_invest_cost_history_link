@@ -29,7 +29,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
   static const double leftItemExtent = 212;
 
   /// 右リストのアイテム1つの高さ（左とは別に変えられる）
-  static const double rightItemExtent = 160;
+  static const double rightItemExtent = 176;
 
   /// 丸の半径
   static const double dotRadius = 10;
@@ -58,6 +58,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
   /// 左右のカードの支払方法（「証券口座」など）の文字色（ライトグリーン）
   static const Color payMethodColor = Colors.lightGreen;
 
+  /// 左右のカードの口座区分（「NISA成長投資枠」など）の文字色（ライトブルー）
+  static const Color accountKindColor = Colors.lightBlue;
+
   /// 「date」のボタンと線の色（水色）
   static const Color dateColor = Colors.lightBlueAccent;
 
@@ -75,6 +78,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
   /// 右カードの虫メガネで選んだカード（relational_id_data.dart の何番目か）。いくつでも追加で選べる
   /// 左リストで、選んだカードのどれかとファンド名・注文金額・支払方法の全部が同じ取引の枠を黄色にする
   final Set<int> searchRelIndexSet = <int>{};
+
+  /// 左のカードの目で選んだ取引（追加で何枚でも選べる）。右の rel のカードで、ファンド名・注文金額・支払方法が全部同じものの枠を黄色にする
+  final Set<ToushiShintakuHistoryModel> leftEyeSet = <ToushiShintakuHistoryModel>{};
+
+  /// 左のカードの「＋」で選んだ取引（受渡金額を足していく）
+  final Set<ToushiShintakuHistoryModel> plusSet = <ToushiShintakuHistoryModel>{};
 
   /// 「重複」ボタンで選んだ組（ファンド名）。右リストで同じ組のカードの枠を黄色にする。null は選んでいない
   String? highlightedDuplicateFundName;
@@ -309,6 +318,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
         ((rightListKind == RightListKind.relationalId && focusedRelIndex != null) ||
             (rightListKind == RightListKind.date && focusedDate != null));
 
+    // visibleLinks のうち、画面でタップして紐付けたものだけ（「line disp」がオフのときに使う）
+    final Map<int, int> onScreenVisibleLinks = <int, int>{};
+
     for (int i = 0; i < leftList.length; i++) {
       int? rightIndex;
 
@@ -337,6 +349,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
 
       if (rightIndex != null) {
         visibleLinks[i] = rightIndex;
+
+        // 画面でタップして紐付けた線は、「line disp」がオフでも出す
+        final bool linkedOnScreen = (rightListKind == RightListKind.date)
+            ? dateLinkedOnScreen.contains(leftList[i])
+            : relLinkedOnScreen.contains(leftList[i]);
+        if (linkedOnScreen) {
+          onScreenVisibleLinks[i] = rightIndex;
+        }
       }
     }
 
@@ -404,7 +424,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
                                 rightController: rightController,
                                 // 「line disp」で消しているときは、線を引かない
                                 // ただし、目のアイコンでカードを選んでいるときは、そのカードの線だけ引く
-                                links: (showLines || focusActive) ? visibleLinks : <int, int>{},
+                                // 「line disp」がオフのときは、テーブルから入れた（投入済みの）線を消し、画面でタップして紐付けた線だけ出す
+                                // links: (showLines || focusActive) ? visibleLinks : <int, int>{},
+                                links: (showLines || focusActive) ? visibleLinks : onScreenVisibleLinks,
                                 leftWidth: leftWidth,
                                 leftTop: 0,
                                 rightTop: rightButtonAreaHeight,
@@ -438,26 +460,67 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: <Widget>[
+                  // ボタンの上の段（ヒット数・重複数）は、何も出ていないときも高さを取っておき、リストの長さが変わらないようにする
+                  SizedBox(
+                    height: 20,
+                    child: Row(
+                      children: <Widget>[
+                        // 虫メガネで選んでいるときは、ボタンの左肩に、左リストで黄色になっている取引の数を出す
+                        // （虫メガネは追加で何枚でも選べるので、選んだカードのどれかに当てはまる取引の数）
+                        if (searchRelIndexSet.isNotEmpty &&
+                            selectedYear != null &&
+                            selectedMonth != null &&
+                            rightListKind == RightListKind.relationalId)
+                          Padding(
+                            padding: const EdgeInsets.only(left: 8, bottom: 2),
+                            child: Text(
+                              'ヒット ${leftList.where(_isSearchHit).length}件',
+                              style: const TextStyle(fontSize: 12, color: Colors.yellowAccent),
+                            ),
+                          ),
+                        const Spacer(),
+                        // 「重複」ボタンを押しているときは、ボタンの右上に、その組（同じファンド名）が rel のデータに何件あるかを出す
+                        // （例：eMAXIS Slim 米国株式(S&P500) なら 106・110・114 の3件）
+                        if (rightListKind == RightListKind.relationalId && highlightedDuplicateFundName != null)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8, bottom: 2),
+                            child: Text(
+                              '重複 ${relationalIdData.where((RelationalIdModel rel) => rel.fundName == highlightedDuplicateFundName).length}件',
+                              style: const TextStyle(fontSize: 12, color: Colors.orangeAccent),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  FilterButton(label: '投資信託紐付け投入', selected: false, width: double.infinity, height: 40, onTap: () {}),
                   Row(
                     children: <Widget>[
-                      // 虫メガネで選んでいるときは、ボタンの左肩に、左リストで黄色になっている取引の数を出す
-                      // （虫メガネは追加で何枚でも選べるので、選んだカードのどれかに当てはまる取引の数）
-                      if (searchRelIndexSet.isNotEmpty &&
-                          selectedYear != null &&
-                          selectedMonth != null &&
-                          rightListKind == RightListKind.relationalId)
+                      // 左のカードの「＋」で選んだ取引があるときは、ボタンの下の段の左側に、その受渡金額を足した額を出す
+                      if (plusSet.isNotEmpty)
                         Padding(
-                          padding: const EdgeInsets.only(left: 8, bottom: 2),
+                          padding: const EdgeInsets.only(left: 8, top: 2),
                           child: Text(
-                            'ヒット ${leftList.where(_isSearchHit).length}件',
-                            style: const TextStyle(fontSize: 12, color: Colors.yellowAccent),
+                            '＋ ${plusSet.fold<int>(0, (int sum, ToushiShintakuHistoryModel item) => sum + item.payPrice).toCurrency()}円（${plusSet.length}件）',
+                            style: const TextStyle(fontSize: 12, color: amountColor),
+                          ),
+                        ),
+                      // 足した金額の右の「クリア」：押すと、左のカードの「＋」の選択を全部外す
+                      if (plusSet.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: FilterButton(
+                            label: 'クリア',
+                            selected: false,
+                            width: 56,
+                            height: 22,
+                            onTap: () => setState(plusSet.clear),
                           ),
                         ),
                       const Spacer(),
-                      // 年・月を選んでいるときは、ボタンの右肩に、「date」の右リストの緑の数字（取得総額の増減）の合計を出す
+                      // 年・月を選んでいるときは、ボタンの下の段の右側に、「date」の右リストの緑の数字（取得総額の増減）の合計を出す
                       if (selectedYear != null || selectedMonth != null)
                         Padding(
-                          padding: const EdgeInsets.only(right: 8, bottom: 2),
+                          padding: const EdgeInsets.only(right: 8, top: 2),
                           child: Text(
                             // 左リストの受渡金額の合計は、取得総額の増え方と合わないので使わない
                             // '合計 ${leftList.fold<int>(0, (int sum, ToushiShintakuHistoryModel item) => sum + item.payPrice).toCurrency()}円',
@@ -467,7 +530,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
                         ),
                     ],
                   ),
-                  FilterButton(label: '投資信託紐付け投入', selected: false, width: double.infinity, height: 40, onTap: () {}),
                 ],
               ),
             ),
@@ -550,97 +612,236 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
         // 虫メガネで選んだカードと、ファンド名・注文金額・支払方法の全部が同じ取引か（どれか1つでも当てはまれば黄色。「rel」を表示していて、年と月の両方を選んでいるときだけ）
         final bool searchHit = _isSearchHit(item);
 
-        return GestureDetector(
-          // 長押しで、今表示している右リスト（「rel」「date」）の紐付けを外す
-          onLongPress: () => setState(() {
-            switch (rightListKind) {
-              case RightListKind.relationalId:
-                links.remove(item);
-                relLinkedOnScreen.remove(item);
+        return Stack(
+          children: <Widget>[
+            GestureDetector(
+              // 長押しで、今表示している右リスト（「rel」「date」）の紐付けを外す
+              onLongPress: () => setState(() {
+                switch (rightListKind) {
+                  case RightListKind.relationalId:
+                    links.remove(item);
+                    relLinkedOnScreen.remove(item);
 
-              case RightListKind.date:
-                dateLinks.remove(item);
-                dateLinkedOnScreen.remove(item);
+                  case RightListKind.date:
+                    dateLinks.remove(item);
+                    dateLinkedOnScreen.remove(item);
 
-              case null:
-                break;
-            }
-          }),
-          child: Container(
-            margin: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
-            decoration: BoxDecoration(
-              color: const Color(0xFF1E1E1E),
-              border: Border.all(color: searchHit ? Colors.yellowAccent : Colors.white70, width: 2),
-            ),
-            child: Row(
-              children: <Widget>[
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      const SizedBox(height: 8),
-                      // 約定日
-                      Text(item.contractDate, style: const TextStyle(fontSize: 12)),
-                      // ファンド名（いちばん大事なので、日付のすぐ下に太字で出す）
-                      Text(
-                        item.fundName,
-                        style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold),
-                        // 省略せずに折り返して全部出す（一番長いファンド名で4行）
-                        maxLines: 4,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      // 取引の種類（ほとんど「積立購入」なので、口座区分に変えた）
-                      // Text(
-                      //   item.dealKind,
-                      //   style: const TextStyle(fontSize: 10, color: Colors.grey),
-                      //   overflow: TextOverflow.ellipsis,
-                      // ),
-                      // 口座区分
-                      Text(
-                        item.accountKind,
-                        style: const TextStyle(fontSize: 10, color: Colors.grey),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      // 受渡金額
-                      Text('${item.payPrice}円', style: const TextStyle(fontSize: 10, color: amountColor)),
-                      // 支払方法
-                      Text(
-                        item.payMethod,
-                        style: const TextStyle(fontSize: 10, color: payMethodColor),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      // 「rel」で紐付けたもの
-                      _linkText(
-                        label: 'rel',
-                        value: (linked == null) ? null : relationalIdData[linked].relationalId.toString(),
-                      ),
-                      // 「date」で紐付けたもの
-                      _linkText(label: 'date', value: dateLinks[item]),
-                    ],
-                  ),
+                  case null:
+                    break;
+                }
+              }),
+              child: Container(
+                margin: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF1E1E1E),
+                  border: Border.all(color: searchHit ? Colors.yellowAccent : Colors.white70, width: 2),
                 ),
-                GestureDetector(
+                child: Row(
+                  children: <Widget>[
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          const SizedBox(height: 8),
+                          // 約定日
+                          Text(item.contractDate, style: const TextStyle(fontSize: 12)),
+                          // ファンド名（いちばん大事なので、日付のすぐ下に太字で出す）
+                          Text(
+                            item.fundName,
+                            style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold),
+                            // 省略せずに折り返して全部出す（一番長いファンド名で4行）
+                            maxLines: 4,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          // 取引の種類（ほとんど「積立購入」なので、口座区分に変えた）
+                          // Text(
+                          //   item.dealKind,
+                          //   style: const TextStyle(fontSize: 10, color: Colors.grey),
+                          //   overflow: TextOverflow.ellipsis,
+                          // ),
+                          // 口座区分
+                          Text(
+                            item.accountKind,
+                            style: const TextStyle(fontSize: 10, color: accountKindColor),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          // 受渡金額
+                          Text('${item.payPrice}円', style: const TextStyle(fontSize: 10, color: amountColor)),
+                          // 支払方法
+                          Text(
+                            item.payMethod,
+                            style: const TextStyle(fontSize: 10, color: payMethodColor),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          // 「rel」で紐付けたもの
+                          _linkText(
+                            label: 'rel',
+                            value: (linked == null) ? null : relationalIdData[linked].relationalId.toString(),
+                          ),
+                          // 「date」で紐付けたもの
+                          _linkText(label: 'date', value: dateLinks[item]),
+                        ],
+                      ),
+                    ),
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => _onTapBlue(item),
+                      child: Padding(
+                        // 指で押しやすいように、触れる範囲を丸より大きくする
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 14),
+                        child: _dot(
+                          const Color(0xFF5B9BD5),
+                          borderColor: selecting ? Colors.green : const Color(0xFF1B2A38),
+                          borderWidth: selecting ? 3 : 2,
+                        ),
+                      ),
+                    ),
+                    // margin 8 + border 2 + この4 + 左右のpadding 6 + 半径10 = 30（dotInset）
+                    const SizedBox(width: 4),
+                  ],
+                ),
+              ),
+            ),
+            // 目の左の「＋」のアイコン：押すと、この取引の受渡金額を足す（投入ボタンの左下に合計が出る）。もう一度押すと引く
+            // 年と月の両方を選んでいるときだけ出す
+            if (selectedYear != null && selectedMonth != null)
+              Positioned(
+                // 目の右にヒット数を置いた分、左に寄せる
+                // right: 52,
+                right: 68,
+                bottom: 4,
+                child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onTap: () => _onTapBlue(item),
+                  onTap: () => setState(() {
+                    if (plusSet.contains(item)) {
+                      plusSet.remove(item);
+                    } else {
+                      plusSet.add(item);
+                    }
+                  }),
                   child: Padding(
-                    // 指で押しやすいように、触れる範囲を丸より大きくする
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 14),
-                    child: _dot(
-                      const Color(0xFF5B9BD5),
-                      borderColor: selecting ? Colors.green : const Color(0xFF1B2A38),
-                      borderWidth: selecting ? 3 : 2,
+                    padding: const EdgeInsets.all(12),
+                    child: Icon(
+                      plusSet.contains(item) ? Icons.add_circle : Icons.add_circle_outline,
+                      size: 22,
+                      color: plusSet.contains(item) ? amountColor : Colors.white38,
                     ),
                   ),
                 ),
-                // margin 8 + border 2 + この4 + 左右のpadding 6 + 半径10 = 30（dotInset）
-                const SizedBox(width: 4),
-              ],
-            ),
-          ),
+              ),
+            // 左のカードの右下の目のアイコン：押すと、このカードとファンド名・注文金額・支払方法の全部が同じ rel のカードの枠を黄色にする
+            // もう一度押すと元に戻す。追加で何枚でも選べる（「rel」を表示していて、年と月の両方を選んでいるときだけ出す）
+            if (selectedYear != null && selectedMonth != null && rightListKind == RightListKind.relationalId)
+              Positioned(
+                // 目の右にヒット数を置いた分、左に寄せる
+                // right: 6,
+                right: 22,
+                bottom: 4,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {
+                    setState(() {
+                      if (leftEyeSet.contains(item)) {
+                        leftEyeSet.remove(item);
+                      } else {
+                        leftEyeSet.add(item);
+                      }
+                    });
+
+                    // 目を付けたとき、ヒット数が1なら、右リストをそのカードまで頭出しする
+                    if (leftEyeSet.contains(item)) {
+                      _scrollRightListToOnlyHit(item: item, leftList: leftList);
+                    }
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Icon(
+                      leftEyeSet.contains(item) ? Icons.visibility : Icons.visibility_outlined,
+                      size: 22,
+                      color: leftEyeSet.contains(item) ? Colors.yellowAccent : Colors.white38,
+                    ),
+                  ),
+                ),
+              ),
+            // 目の右のヒット数：目を押しているときは、このカードとファンド名・注文金額・支払方法の全部が同じ rel のカードの数。押していないときは 0
+            if (selectedYear != null && selectedMonth != null && rightListKind == RightListKind.relationalId)
+              Positioned(
+                right: 14,
+                bottom: 16,
+                child: Text(
+                  leftEyeSet.contains(item)
+                      ? relationalIdData
+                            .where(
+                              (RelationalIdModel rel) =>
+                                  item.fundName == rel.fundName &&
+                                  item.orderPrice == rel.orderPrice &&
+                                  item.payMethod == rel.payMethod,
+                            )
+                            .length
+                            .toString()
+                      : '0',
+                  style: TextStyle(
+                    fontSize: 14,
+                    color: leftEyeSet.contains(item) ? Colors.yellowAccent : Colors.white38,
+                  ),
+                ),
+              ),
+          ],
         );
       },
     );
+  }
+
+  // 今は使っていない（ボタンの右上には、押した「重複」の組の件数を出すことにしたため）
+  // /// rel のデータ（relational_id_data.dart）の中で、同じファンド名が2件以上あるファンド名（右のカードに「重複」が付くもの）
+  // Set<String> _duplicateFundNameSet() {
+  //   final Map<String, int> countMap = <String, int>{};
+  //   for (final RelationalIdModel rel in relationalIdData) {
+  //     countMap[rel.fundName] = (countMap[rel.fundName] ?? 0) + 1;
+  //   }
+
+  //   return countMap.entries.where((MapEntry<String, int> e) => e.value >= 2).map((MapEntry<String, int> e) => e.key).toSet();
+  // }
+
+  /// 左のカードの目でヒットした rel のカードが1枚だけなら、右リストをそのカードが一番上に来るところまでスクロールする
+  void _scrollRightListToOnlyHit({
+    required ToushiShintakuHistoryModel item,
+    required List<ToushiShintakuHistoryModel> leftList,
+  }) {
+    final List<int> hitRelIndexList = <int>[];
+    for (int j = 0; j < relationalIdData.length; j++) {
+      final RelationalIdModel rel = relationalIdData[j];
+      if (item.fundName == rel.fundName && item.orderPrice == rel.orderPrice && item.payMethod == rel.payMethod) {
+        hitRelIndexList.add(j);
+      }
+    }
+
+    if (hitRelIndexList.length != 1 || !rightController.hasClients) {
+      return;
+    }
+
+    // 今の右リストで上から何番目か（右リストに出ていなければ何もしない）
+    final int position = _makeRelIndexList(leftList: leftList).indexOf(hitRelIndexList.first);
+    if (position < 0) {
+      return;
+    }
+
+    final double offset = (position * rightItemExtent).clamp(0, rightController.position.maxScrollExtent).toDouble();
+
+    rightController.animateTo(offset, duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
+  }
+
+  /// 左のカードの目で選んだ取引のどれか1つと、ファンド名・注文金額・支払方法の全部が同じ rel のカードか
+  /// （「rel」を表示していて、年と月の両方を選んでいるときだけ）
+  bool _isLeftEyeHit(RelationalIdModel rel) {
+    return selectedYear != null &&
+        selectedMonth != null &&
+        rightListKind == RightListKind.relationalId &&
+        leftEyeSet.any(
+          (ToushiShintakuHistoryModel item) =>
+              item.fundName == rel.fundName && item.orderPrice == rel.orderPrice && item.payMethod == rel.payMethod,
+        );
   }
 
   /// 虫メガネで選んだカード（追加で何枚でも選べる）のどれか1つと、ファンド名・注文金額・支払方法の全部が同じ取引か
@@ -719,33 +920,79 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
   }
 
   /// 「rel」の右リストに出すもの（relational_id_data.dart の何番目か）
-  /// 年・月を選んでいるときは、その年・月の左リストの取引に出てくるものだけにする
-  /// （テーブルの relational_id が同じもの、またはファンド名と口座区分が同じもの。
-  ///   relational_id がまだ入っていない取引も、ファンド名と口座区分で拾えるようにする）
+  /// 年・月を選んでいるときは、その期間の終わりまでに一度でも買ったことのある銘柄を全部出す
+  /// （例：2025-04 を選んでいるときは、2026-09 に初めて買った 128 は出さない）
+  /// 初めて買った日は、テーブルの relational_id で数える。relational_id がまだ入っていない取引は、ファンド名と口座区分で拾う
   List<int> _makeRelIndexList({required List<ToushiShintakuHistoryModel> leftList}) {
     final List<int> result = <int>[];
+
+    // 期間の終わり（この文字列より大きい注文日は「期間より後」）
+    String periodEnd = '';
+    if (selectedYear != null && selectedMonth != null) {
+      periodEnd = '$selectedYear-${selectedMonth.toString().padLeft(2, '0')}';
+    } else if (selectedYear != null) {
+      periodEnd = selectedYear.toString();
+    }
 
     for (int j = 0; j < relationalIdData.length; j++) {
       final RelationalIdModel rel = relationalIdData[j];
 
-      if (selectedYear == null && selectedMonth == null) {
+      // 年を選んでいないとき（何も選んでいない・月だけ）は、全部出す
+      if (periodEnd == '') {
         result.add(j);
         continue;
       }
 
-      final bool bought = leftList.any(
+      // 期間の終わりまでに、この銘柄を一度でも買っているか
+      final bool boughtBefore = toushiShintakuHistoryState.toushiShintakuHistoryList.any(
         (ToushiShintakuHistoryModel item) =>
-            item.relationalId == rel.relationalId ||
-            (item.fundName == rel.fundName && item.accountKind == rel.accountKind),
+            (item.relationalId == rel.relationalId ||
+                (item.relationalId == 0 && item.fundName == rel.fundName && item.accountKind == rel.accountKind)) &&
+            item.orderDate.length >= periodEnd.length &&
+            item.orderDate.substring(0, periodEnd.length).compareTo(periodEnd) <= 0,
       );
 
-      if (bought) {
+      if (boughtBefore) {
         result.add(j);
       }
     }
 
     return result;
   }
+
+  // 前の作り方：その年・月に買ったものだけを出していた（「それまでに一度でも買ったもの」が正しかった）
+  // /// 「rel」の右リストに出すもの（relational_id_data.dart の何番目か）
+  // /// 年・月を選んでいるときは、その年・月の左リストの取引に出てくるものだけにする
+  // /// （テーブルの relational_id が同じもの、またはファンド名と口座区分が同じもの。
+  // ///   relational_id がまだ入っていない取引も、ファンド名と口座区分で拾えるようにする）
+  // List<int> _makeRelIndexList({required List<ToushiShintakuHistoryModel> leftList}) {
+  //   final List<int> result = <int>[];
+
+  //   for (int j = 0; j < relationalIdData.length; j++) {
+  //     final RelationalIdModel rel = relationalIdData[j];
+
+  //     if (selectedYear == null && selectedMonth == null) {
+  //       result.add(j);
+  //       continue;
+  //     }
+
+  //     final bool bought = leftList.any(
+  //       (ToushiShintakuHistoryModel item) =>
+  //           item.relationalId == rel.relationalId ||
+  //           (item.fundName == rel.fundName && item.accountKind == rel.accountKind),
+  //     );
+
+  //     // 「重複」ボタンで選んでいる組（同じファンド名）のカードは、その期間に買っていなくても全部出す
+  //     final bool inHighlightedDuplicate = highlightedDuplicateFundName != null && rel.fundName == highlightedDuplicateFundName;
+
+  //     // if (bought) {
+  //     if (bought || inHighlightedDuplicate) {
+  //       result.add(j);
+  //     }
+  //   }
+
+  //   return result;
+  // }
 
   ///
   Widget _rightList({required List<int> relIndexList, required List<ToushiShintakuHistoryModel> leftList}) {
@@ -881,6 +1128,32 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
       }
     }
 
+    // relational_id ごとの、いちばん新しい注文日（テーブルの relational_id で数える）
+    // 年・月を選んでいるときは、その期間より前の取引の中で、いちばん新しい注文日（＝前回買った日）にする
+    String periodStart = '';
+    if (selectedYear != null && selectedMonth != null) {
+      periodStart = '$selectedYear-${selectedMonth.toString().padLeft(2, '0')}';
+    } else if (selectedYear != null) {
+      periodStart = selectedYear.toString();
+    }
+
+    final Map<int, String> lastOrderDateMap = <int, String>{};
+    for (final ToushiShintakuHistoryModel item in toushiShintakuHistoryState.toushiShintakuHistoryList) {
+      if (item.relationalId == 0) {
+        continue;
+      }
+
+      // 期間の始まりより前の取引だけを見る（月だけを選んでいるときは、全期間で見る）
+      if (periodStart != '' && item.orderDate.compareTo(periodStart) >= 0) {
+        continue;
+      }
+
+      final String? lastDate = lastOrderDateMap[item.relationalId];
+      if (lastDate == null || item.orderDate.compareTo(lastDate) > 0) {
+        lastOrderDateMap[item.relationalId] = item.orderDate;
+      }
+    }
+
     // rel のデータ全体（relational_id_data.dart の24件）での、ファンド名ごとの件数（2件以上なら「重複」）
     final Map<String, int> fundNameCountInRelList = <String, int>{};
     for (final RelationalIdModel rel in relationalIdData) {
@@ -918,12 +1191,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
               margin: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
               decoration: BoxDecoration(
                 color: selected ? const Color(0xFF4A1A1A) : const Color(0xFF1E1E1E),
-                // 赤丸で選んでいるときは赤、「重複」ボタンで選んだ組のカードは黄色
+                // 赤丸で選んでいるときは赤、「重複」ボタンで選んだ組のカードと、左のカードの目で選んだ取引に当てはまるカードは黄色
                 // border: Border.all(color: selected ? Colors.red : Colors.white70, width: 2),
                 border: Border.all(
                   color: selected
                       ? Colors.red
-                      : (highlightedDuplicateFundName == rel.fundName)
+                      : (highlightedDuplicateFundName == rel.fundName || _isLeftEyeHit(rel))
                       ? Colors.yellowAccent
                       : Colors.white70,
                   width: 2,
@@ -949,6 +1222,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
                         const SizedBox(height: 8),
                         // relational_id
                         Text(rel.relationalId.toString(), style: const TextStyle(fontSize: 11)),
+                        // この relational_id のいちばん新しい注文日（年・月を選んでいるときは、その期間より前の最後の注文日）
+                        Text(
+                          '最終：${lastOrderDateMap[rel.relationalId] ?? 'なし'}',
+                          style: const TextStyle(fontSize: 10, color: Colors.grey),
+                        ),
                         // ファンド名（いちばん大事なので、relational_id のすぐ下に太字で出す）
                         Text(
                           rel.fundName,
@@ -960,7 +1238,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
                         // 口座区分
                         Text(
                           rel.accountKind,
-                          style: const TextStyle(fontSize: 10, color: Colors.grey),
+                          style: const TextStyle(fontSize: 10, color: accountKindColor),
                           overflow: TextOverflow.ellipsis,
                         ),
                         // 注文金額
@@ -1006,7 +1284,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
                       ),
                       child: Text(
                         '重複',
-                        style: TextStyle(fontSize: 9, color: duplicateColorMap[rel.fundName] ?? Colors.orangeAccent),
+                        style: TextStyle(fontSize: 11, color: duplicateColorMap[rel.fundName] ?? Colors.orangeAccent),
                       ),
                     ),
                   ),
