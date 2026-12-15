@@ -49,6 +49,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
   /// 右リストの上の、「rel」「date」「line disp」ボタンの場所の高さ（上下の余白6 + ボタン28 + 間8 + ボタン28）
   static const double rightButtonAreaHeight = 76;
 
+  /// 左リストの上の「yellow: ○/○」の段の高さ
+  static const double leftHeaderHeight = 24;
+
   /// 「rel」のボタンと線の色（ピンク）
   static const Color relColor = Colors.pinkAccent;
 
@@ -60,6 +63,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
 
   /// 左右のカードの口座区分（「NISA成長投資枠」など）の文字色（ライトブルー）
   static const Color accountKindColor = Colors.lightBlue;
+
+  /// 紐付いているカードの背景色（うすい黄色）
+  static Color linkedCardColor = Colors.yellowAccent.withValues(alpha: 0.2);
 
   /// 「date」のボタンと線の色（水色）
   static const Color dateColor = Colors.lightBlueAccent;
@@ -395,10 +401,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
 
                   return Stack(
                     children: <Widget>[
-                      // 左リストは、一番上から始まる（絞り込みボタンは、この上の段に移した）
+                      // 左リストは、「yellow: ○/○」の段の下から始まる
                       Positioned(
                         left: 0,
-                        top: 0,
+                        // top: 0,
+                        top: leftHeaderHeight,
                         bottom: 0,
                         width: leftWidth,
                         child: _leftList(leftList: leftList),
@@ -428,7 +435,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
                                 // links: (showLines || focusActive) ? visibleLinks : <int, int>{},
                                 links: (showLines || focusActive) ? visibleLinks : onScreenVisibleLinks,
                                 leftWidth: leftWidth,
-                                leftTop: 0,
+                                // leftTop: 0,
+                                leftTop: leftHeaderHeight,
                                 rightTop: rightButtonAreaHeight,
                                 rightStart: rightStart,
                                 leftItemExtent: leftItemExtent,
@@ -441,6 +449,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
                       ),
                       // 絞り込みボタンは、左右のリストの上の段に移した
                       // Positioned(left: 0, top: 0, width: leftWidth, height: filterAreaHeight, child: _filterButtons()),
+                      // 左リストの上の「yellow: ○/○」も線より上に置く
+                      Positioned(
+                        left: 0,
+                        top: 0,
+                        width: leftWidth,
+                        height: leftHeaderHeight,
+                        child: _leftHeader(leftList: leftList),
+                      ),
                       // 「rel」「date」ボタンも線より上に置く
                       Positioned(
                         left: rightStart,
@@ -633,7 +649,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
               child: Container(
                 margin: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF1E1E1E),
+                  // 今表示している右リスト（「rel」「date」）で紐付いているカードは、背景をうすい黄色にする（年と月の両方を選んでいるときだけ）
+                  color:
+                      (selectedYear != null &&
+                          selectedMonth != null &&
+                          ((rightListKind == RightListKind.date) ? dateLinks[item] != null : linked != null))
+                      ? linkedCardColor
+                      : const Color(0xFF1E1E1E),
                   border: Border.all(color: searchHit ? Colors.yellowAccent : Colors.white70, width: 2),
                 ),
                 child: Row(
@@ -742,10 +764,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
                   behavior: HitTestBehavior.opaque,
                   onTap: () {
                     setState(() {
+                      // 択一：ほかのカードの目は外して、このカードだけにする。同じカードをもう一度押すと外す
                       if (leftEyeSet.contains(item)) {
                         leftEyeSet.remove(item);
                       } else {
-                        leftEyeSet.add(item);
+                        leftEyeSet
+                          ..clear()
+                          ..add(item);
                       }
                     });
 
@@ -882,6 +907,28 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
     }
   }
 
+  /// 左リストの上の「yellow: ○/○」（年と月の両方を選んでいるときだけ、背景がうすい黄色のカードの数／左リストの全部の数）
+  Widget _leftHeader({required List<ToushiShintakuHistoryModel> leftList}) {
+    final int yellowCount = leftList
+        .where(
+          (ToushiShintakuHistoryModel item) =>
+              (rightListKind == RightListKind.date) ? dateLinks[item] != null : links[item] != null,
+        )
+        .length;
+
+    return Container(
+      color: Theme.of(context).scaffoldBackgroundColor,
+      padding: const EdgeInsets.only(left: 10),
+      alignment: Alignment.centerLeft,
+      child: (selectedYear != null && selectedMonth != null)
+          ? Text(
+              'yellow: $yellowCount/${leftList.length}',
+              style: const TextStyle(fontSize: 12, color: Colors.yellowAccent),
+            )
+          : null,
+    );
+  }
+
   /// 右リストの上の「rel」「date」ボタン
   Widget _rightButtons() {
     return Container(
@@ -906,14 +953,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
               ),
             ],
           ),
+
           const SizedBox(height: 8),
           // 押すたびに、線の表示・非表示を切り替える（表示しているときは黄色）
-          FilterButton(
-            label: 'line disp',
-            selected: showLines,
-            width: 138,
-            onTap: () => setState(() => showLines = !showLines),
-          ),
+          // 投入済みの線は年と月の両方を選んでいるときだけ出るので、そのときだけボタンを出す（場所の高さはそのまま）
+          if (selectedYear != null && selectedMonth != null)
+            FilterButton(
+              // 押すとどうなるかを出す：線を出しているときは「line hide」（押すと隠す）、消しているときは「line disp」（押すと出す）
+              // label: 'line disp',
+              label: showLines ? 'line hide' : 'line disp',
+              selected: showLines,
+              width: 138,
+              onTap: () => setState(() => showLines = !showLines),
+            ),
         ],
       ),
     );
@@ -1032,7 +1084,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
             Container(
               margin: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
               decoration: BoxDecoration(
-                color: selected ? const Color(0xFF4A1A1A) : const Color(0xFF1E1E1E),
+                // 紐付いている取引があるカードは、背景をうすい黄色にする
+                color: selected
+                    ? const Color(0xFF4A1A1A)
+                    : ((selectedYear != null && selectedMonth != null && count > 0)
+                          ? linkedCardColor
+                          : const Color(0xFF1E1E1E)),
                 border: Border.all(color: selected ? Colors.red : Colors.white70, width: 2),
               ),
               child: Row(
@@ -1190,7 +1247,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
             Container(
               margin: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
               decoration: BoxDecoration(
-                color: selected ? const Color(0xFF4A1A1A) : const Color(0xFF1E1E1E),
+                // 紐付いている取引があるカードは、背景をうすい黄色にする
+                color: selected
+                    ? const Color(0xFF4A1A1A)
+                    : ((selectedYear != null && selectedMonth != null && count > 0)
+                          ? linkedCardColor
+                          : const Color(0xFF1E1E1E)),
                 // 赤丸で選んでいるときは赤、「重複」ボタンで選んだ組のカードと、左のカードの目で選んだ取引に当てはまるカードは黄色
                 // border: Border.all(color: selected ? Colors.red : Colors.white70, width: 2),
                 border: Border.all(
