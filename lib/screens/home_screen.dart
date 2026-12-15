@@ -52,6 +52,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
   /// 「rel」のボタンと線の色（ピンク）
   static const Color relColor = Colors.pinkAccent;
 
+  /// 左右のカードの金額の文字色（ピンク）
+  static const Color amountColor = Color(0xFFFBB6CE);
+
+  /// 左右のカードの支払方法（「証券口座」など）の文字色（ライトグリーン）
+  static const Color payMethodColor = Colors.lightGreen;
+
   /// 「date」のボタンと線の色（水色）
   static const Color dateColor = Colors.lightBlueAccent;
 
@@ -432,17 +438,35 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: <Widget>[
-                  // 年・月を選んでいるときは、ボタンの右肩に、「date」の右リストの緑の数字（取得総額の増減）の合計を出す
-                  if (selectedYear != null || selectedMonth != null)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8, bottom: 2),
-                      child: Text(
-                        // 左リストの受渡金額の合計は、取得総額の増え方と合わないので使わない
-                        // '合計 ${leftList.fold<int>(0, (int sum, ToushiShintakuHistoryModel item) => sum + item.payPrice).toCurrency()}円',
-                        '合計 ${_makeDateList().fold<int>(0, (int sum, CostChangeDateModel costChange) => sum + costChange.costDiff).toCurrency()}円',
-                        style: const TextStyle(fontSize: 12, color: Colors.yellowAccent),
-                      ),
-                    ),
+                  Row(
+                    children: <Widget>[
+                      // 虫メガネで選んでいるときは、ボタンの左肩に、左リストで黄色になっている取引の数を出す
+                      // （虫メガネは追加で何枚でも選べるので、選んだカードのどれかに当てはまる取引の数）
+                      if (searchRelIndexSet.isNotEmpty &&
+                          selectedYear != null &&
+                          selectedMonth != null &&
+                          rightListKind == RightListKind.relationalId)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 8, bottom: 2),
+                          child: Text(
+                            'ヒット ${leftList.where(_isSearchHit).length}件',
+                            style: const TextStyle(fontSize: 12, color: Colors.yellowAccent),
+                          ),
+                        ),
+                      const Spacer(),
+                      // 年・月を選んでいるときは、ボタンの右肩に、「date」の右リストの緑の数字（取得総額の増減）の合計を出す
+                      if (selectedYear != null || selectedMonth != null)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8, bottom: 2),
+                          child: Text(
+                            // 左リストの受渡金額の合計は、取得総額の増え方と合わないので使わない
+                            // '合計 ${leftList.fold<int>(0, (int sum, ToushiShintakuHistoryModel item) => sum + item.payPrice).toCurrency()}円',
+                            '合計 ${_makeDateList().fold<int>(0, (int sum, CostChangeDateModel costChange) => sum + costChange.costDiff).toCurrency()}円',
+                            style: const TextStyle(fontSize: 12, color: Colors.yellowAccent),
+                          ),
+                        ),
+                    ],
+                  ),
                   FilterButton(label: '投資信託紐付け投入', selected: false, width: double.infinity, height: 40, onTap: () {}),
                 ],
               ),
@@ -524,16 +548,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
         final int? linked = links[item];
 
         // 虫メガネで選んだカードと、ファンド名・注文金額・支払方法の全部が同じ取引か（どれか1つでも当てはまれば黄色。「rel」を表示していて、年と月の両方を選んでいるときだけ）
-        final bool searchHit =
-            selectedYear != null &&
-            selectedMonth != null &&
-            rightListKind == RightListKind.relationalId &&
-            searchRelIndexSet.any((int relIndex) {
-              final RelationalIdModel rel = relationalIdData[relIndex];
-              return item.fundName == rel.fundName &&
-                  item.orderPrice == rel.orderPrice &&
-                  item.payMethod == rel.payMethod;
-            });
+        final bool searchHit = _isSearchHit(item);
 
         return GestureDetector(
           // 長押しで、今表示している右リスト（「rel」「date」）の紐付けを外す
@@ -575,18 +590,24 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
                         maxLines: 4,
                         overflow: TextOverflow.ellipsis,
                       ),
-                      // 取引の種類
+                      // 取引の種類（ほとんど「積立購入」なので、口座区分に変えた）
+                      // Text(
+                      //   item.dealKind,
+                      //   style: const TextStyle(fontSize: 10, color: Colors.grey),
+                      //   overflow: TextOverflow.ellipsis,
+                      // ),
+                      // 口座区分
                       Text(
-                        item.dealKind,
+                        item.accountKind,
                         style: const TextStyle(fontSize: 10, color: Colors.grey),
                         overflow: TextOverflow.ellipsis,
                       ),
                       // 受渡金額
-                      Text('${item.payPrice}円', style: const TextStyle(fontSize: 10, color: Colors.grey)),
+                      Text('${item.payPrice}円', style: const TextStyle(fontSize: 10, color: amountColor)),
                       // 支払方法
                       Text(
                         item.payMethod,
-                        style: const TextStyle(fontSize: 10, color: Colors.grey),
+                        style: const TextStyle(fontSize: 10, color: payMethodColor),
                         overflow: TextOverflow.ellipsis,
                       ),
                       // 「rel」で紐付けたもの
@@ -622,7 +643,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
     );
   }
 
-  /// 「rel」「date」ボタンを押したとき
+  /// 虫メガネで選んだカード（追加で何枚でも選べる）のどれか1つと、ファンド名・注文金額・支払方法の全部が同じ取引か
+  /// （「rel」を表示していて、年と月の両方を選んでいるときだけ）
+  bool _isSearchHit(ToushiShintakuHistoryModel item) {
+    return selectedYear != null &&
+        selectedMonth != null &&
+        rightListKind == RightListKind.relationalId &&
+        searchRelIndexSet.any((int relIndex) {
+          final RelationalIdModel rel = relationalIdData[relIndex];
+          return item.fundName == rel.fundName && item.orderPrice == rel.orderPrice && item.payMethod == rel.payMethod;
+        });
+  }
+
+  /// 虫メガネを押したとき
   void _onTapSearchRel(int relIndex) {
     setState(() {
       // 押すたびに追加・取り消し（選んでいるカードの虫メガネをもう一度押すと、そのカードだけ外す）
@@ -931,11 +964,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
                           overflow: TextOverflow.ellipsis,
                         ),
                         // 注文金額
-                        Text('${rel.orderPrice}円', style: const TextStyle(fontSize: 10, color: Colors.grey)),
+                        Text('${rel.orderPrice}円', style: const TextStyle(fontSize: 10, color: amountColor)),
                         // 支払方法
                         Text(
                           rel.payMethod,
-                          style: const TextStyle(fontSize: 10, color: Colors.grey),
+                          style: const TextStyle(fontSize: 10, color: payMethodColor),
                           overflow: TextOverflow.ellipsis,
                         ),
                         // 紐付いている件数
