@@ -14,8 +14,14 @@ import '../models/cost_change_date_model.dart';
 import '../models/relational_id_model.dart';
 import '../models/toushi_shintaku_history_model.dart';
 import '../utility/utility.dart';
+import 'parts/card_icon_button.dart';
+import 'parts/cost_change_date_card.dart';
+import 'parts/duplicate_label_button.dart';
 import 'parts/filter_button.dart';
+import 'parts/link_dot.dart';
 import 'parts/link_painter.dart';
+import 'parts/link_text.dart';
+import 'parts/year_month_filter.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -31,8 +37,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
   /// 右リストのアイテム1つの高さ（左とは別に変えられる）
   static const double rightItemExtent = 176;
 
+  /// 右の date のリストのアイテム1つの高さ（中身が少ないので、rel の7割くらい）
+  static const double dateItemExtent = 80;
+
   /// 丸の半径
-  static const double dotRadius = 10;
+  // 丸の半径は LinkDot（parts/link_dot.dart）の radius（10）に移した
+  // static const double dotRadius = 10;
 
   /// リストの端から丸の中心までの距離（margin 8 + border 2 + 余白 4 + 左右のpadding 6 + 半径 10）
   static const double dotInset = 30;
@@ -76,10 +86,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
   /// 線を表示するか（「line disp」ボタンで切り替える）
   bool showLines = true;
 
-  /// 右カードの目のアイコンで選んだカード（このカードの線だけを引く。null は全部引く）
-  /// 「rel」は relational_id_data.dart の何番目か、「date」は日付
+  /// 右の rel のカードの目のアイコンで選んだカード（このカードの線だけを引く。null は全部引く）
+  /// relational_id_data.dart の何番目か
   int? focusedRelIndex;
-  String? focusedDate;
 
   /// 右カードの虫メガネで選んだカード（relational_id_data.dart の何番目か）。いくつでも追加で選べる
   /// 左リストで、選んだカードのどれかとファンド名・注文金額・支払方法の全部が同じ取引の枠を黄色にする
@@ -319,10 +328,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
 
     // 目のアイコンで、今表示している右リスト（「rel」「date」）のカードを選んでいるか
     // （目が出ているのは、年と月の両方を選んでいるときだけ）
+    // （「date」のカードには目が無い）
     final bool focusActive =
-        yearAndMonthSelected &&
-        ((rightListKind == RightListKind.relationalId && focusedRelIndex != null) ||
-            (rightListKind == RightListKind.date && focusedDate != null));
+        yearAndMonthSelected && rightListKind == RightListKind.relationalId && focusedRelIndex != null;
 
     // visibleLinks のうち、画面でタップして紐付けたものだけ（「line disp」がオフのときに使う）
     final Map<int, int> onScreenVisibleLinks = <int, int>{};
@@ -342,11 +350,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
 
         case RightListKind.date:
           final bool drawDate = yearAndMonthSelected || dateLinkedOnScreen.contains(leftList[i]);
-          final String? linkedDate = drawDate ? dateLinks[leftList[i]] : null;
-          // 目のアイコンで1つのカードを選んでいるときは、そのカードの線だけ引く（目が出ている、年と月の両方を選んでいるときだけ）
-          final String? date = (yearAndMonthSelected && focusedDate != null && linkedDate != focusedDate)
-              ? null
-              : linkedDate;
+          final String? date = drawDate ? dateLinks[leftList[i]] : null;
           rightIndex = (date == null) ? null : dateIndexMap[date];
 
         case null:
@@ -387,7 +391,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
         child: Column(
           children: <Widget>[
             // 年・月の絞り込みボタンは、左右のリストの上に、画面の幅いっぱいで置く
-            SizedBox(height: filterAreaHeight, child: _filterButtons()),
+            SizedBox(
+              height: filterAreaHeight,
+              child: YearMonthFilter(
+                selectedYear: selectedYear,
+                selectedMonth: selectedMonth,
+                onTapYear: _onTapYear,
+                onTapMonth: _onTapMonth,
+              ),
+            ),
             Expanded(
               child: LayoutBuilder(
                 builder: (BuildContext context, BoxConstraints constraints) {
@@ -440,7 +452,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
                                 rightTop: rightButtonAreaHeight,
                                 rightStart: rightStart,
                                 leftItemExtent: leftItemExtent,
-                                rightItemExtent: rightItemExtent,
+                                // 右の赤丸の位置は、今表示している右リスト（rel／date）のカードの高さで計算する
+                                rightItemExtent: (rightListKind == RightListKind.date)
+                                    ? dateItemExtent
+                                    : rightItemExtent,
                                 dotInset: dotInset,
                               ),
                             ),
@@ -555,51 +570,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
     );
   }
 
-  /// 年（1段目）と月（2段目）の絞り込みボタン
-  Widget _filterButtons() {
-    final int thisYear = DateTime.now().year;
-
-    return Container(
-      color: Theme.of(context).scaffoldBackgroundColor,
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Column(
-        // 年の段はボタンが少なく真ん中に寄ってしまうので、左寄せにする
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          // ボタンを横長にすると左リストの幅に収まらないので、横にスクロールできるようにする
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            // 上下にも余白を取り、選んだボタンの光が切れないようにする
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-            child: Row(
-              children: <Widget>[
-                // 2021年の取引は「777」で表示しないので、2022年から
-                // for (int year = 2021; year <= thisYear; year++)
-                for (int year = 2022; year <= thisYear; year++)
-                  FilterButton(label: year.toString(), selected: selectedYear == year, onTap: () => _onTapYear(year)),
-              ],
-            ),
-          ),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            // 上下にも余白を取り、選んだボタンの光が切れないようにする
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-            child: Row(
-              children: <Widget>[
-                for (int month = 1; month <= 12; month++)
-                  FilterButton(
-                    label: month.toString().padLeft(2, '0'),
-                    selected: selectedMonth == month,
-                    onTap: () => _onTapMonth(month),
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   ///
   Widget _leftList({required List<ToushiShintakuHistoryModel> leftList}) {
     final bool selecting = selectedRight != null;
@@ -666,8 +636,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
                           const SizedBox(height: 8),
-                          // 約定日
-                          Text(item.contractDate, style: const TextStyle(fontSize: 12)),
+                          // 約定日（左）とテーブルの id（右）
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: <Widget>[
+                              Text(item.contractDate, style: const TextStyle(fontSize: 12)),
+                              Text(item.id.toString(), style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                            ],
+                          ),
                           // ファンド名（いちばん大事なので、日付のすぐ下に太字で出す）
                           Text(
                             item.fundName,
@@ -697,12 +673,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
                             overflow: TextOverflow.ellipsis,
                           ),
                           // 「rel」で紐付けたもの
-                          _linkText(
+                          LinkText(
                             label: 'rel',
                             value: (linked == null) ? null : relationalIdData[linked].relationalId.toString(),
                           ),
                           // 「date」で紐付けたもの
-                          _linkText(label: 'date', value: dateLinks[item]),
+                          LinkText(label: 'date', value: dateLinks[item]),
                         ],
                       ),
                     ),
@@ -712,8 +688,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
                       child: Padding(
                         // 指で押しやすいように、触れる範囲を丸より大きくする
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 14),
-                        child: _dot(
-                          const Color(0xFF5B9BD5),
+                        child: LinkDot(
+                          color: const Color(0xFF5B9BD5),
                           borderColor: selecting ? Colors.green : const Color(0xFF1B2A38),
                           borderWidth: selecting ? 3 : 2,
                         ),
@@ -733,8 +709,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
                 // right: 52,
                 right: 68,
                 bottom: 4,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
+                child: CardIconButton(
+                  icon: plusSet.contains(item) ? Icons.add_circle : Icons.add_circle_outline,
+                  color: plusSet.contains(item) ? amountColor : Colors.white38,
                   onTap: () => setState(() {
                     if (plusSet.contains(item)) {
                       plusSet.remove(item);
@@ -742,14 +719,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
                       plusSet.add(item);
                     }
                   }),
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Icon(
-                      plusSet.contains(item) ? Icons.add_circle : Icons.add_circle_outline,
-                      size: 22,
-                      color: plusSet.contains(item) ? amountColor : Colors.white38,
-                    ),
-                  ),
                 ),
               ),
             // 左のカードの右下の目のアイコン：押すと、このカードとファンド名・注文金額・支払方法の全部が同じ rel のカードの枠を黄色にする
@@ -760,8 +729,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
                 // right: 6,
                 right: 22,
                 bottom: 4,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
+                child: CardIconButton(
+                  icon: leftEyeSet.contains(item) ? Icons.visibility : Icons.visibility_outlined,
+                  color: leftEyeSet.contains(item) ? Colors.yellowAccent : Colors.white38,
                   onTap: () {
                     setState(() {
                       // 択一：ほかのカードの目は外して、このカードだけにする。同じカードをもう一度押すと外す
@@ -779,14 +749,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
                       _scrollRightListToOnlyHit(item: item, leftList: leftList);
                     }
                   },
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Icon(
-                      leftEyeSet.contains(item) ? Icons.visibility : Icons.visibility_outlined,
-                      size: 22,
-                      color: leftEyeSet.contains(item) ? Colors.yellowAccent : Colors.white38,
-                    ),
-                  ),
                 ),
               ),
             // 目の右のヒット数：目を押しているときは、このカードとファンド名・注文金額・支払方法の全部が同じ rel のカードの数。押していないときは 0
@@ -1071,7 +1033,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
 
     return ListView.builder(
       controller: rightController,
-      itemExtent: rightItemExtent,
+      itemExtent: dateItemExtent,
       itemCount: costChangeDateList.length,
       itemBuilder: (BuildContext context, int j) {
         final CostChangeDateModel costChange = costChangeDateList[j];
@@ -1079,95 +1041,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
         final int count = dateLinks.values.where((String v) => v == costChange.date).length;
         final bool selected = selectedRight == j;
 
-        return Stack(
-          children: <Widget>[
-            Container(
-              margin: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
-              decoration: BoxDecoration(
-                // 紐付いている取引があるカードは、背景をうすい黄色にする
-                color: selected
-                    ? const Color(0xFF4A1A1A)
-                    : ((selectedYear != null && selectedMonth != null && count > 0)
-                          ? linkedCardColor
-                          : const Color(0xFF1E1E1E)),
-                border: Border.all(color: selected ? Colors.red : Colors.white70, width: 2),
-              ),
-              child: Row(
-                children: <Widget>[
-                  // margin 8 + border 2 + この4 + 左右のpadding 6 + 半径10 = 30（dotInset）
-                  const SizedBox(width: 4),
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => _onTapRed(j),
-                    child: Padding(
-                      // 指で押しやすいように、触れる範囲を丸より大きくする
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 14),
-                      child: _dot(const Color(0xFFE8352B)),
-                    ),
-                  ),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        const SizedBox(height: 8),
-                        // 日付
-                        Text(costChange.date, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                        // 取得総額の増減（lifetime の緑色の数字）
-                        Text(
-                          '${(costChange.costDiff > 0) ? '+' : ''}${costChange.costDiff}円',
-                          style: const TextStyle(fontSize: 10, color: Colors.greenAccent),
-                        ),
-                        // その日の取得総額
-                        Text('${costChange.cost}円', style: const TextStyle(fontSize: 10, color: Colors.grey)),
-                        // 紐付いている件数
-                        Text('$count件', style: const TextStyle(fontSize: 10, color: Colors.grey)),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            // 右下の目のアイコン：押すと、このカード以外の線を消す。もう一度押すと元に戻す
-            // 押しやすいように、カードの右と下の端から少し離す
-            // 年と月の両方を選んでいるとき（投入済みの線が出るとき）だけ出す
-            if (selectedYear != null && selectedMonth != null) ...<Widget>[
-              // 「date」のカードにはファンド名が無いので、虫メガネは出さない
-              // // 目の左の虫メガネのアイコン：押すと、このカードと同じ金額の取引を左リストから探して、枠を黄色にする。もう一度押すと元に戻す
-              // Positioned(
-              //   right: 52,
-              //   bottom: 4,
-              //   child: GestureDetector(
-              //     behavior: HitTestBehavior.opaque,
-              //     onTap: () => _onTapSearchAmount(key: 'date:${costChange.date}', amount: costChange.costDiff),
-              //     child: Padding(
-              //       padding: const EdgeInsets.all(12),
-              //       child: Icon(
-              //         Icons.search,
-              //         size: 22,
-              //         color: (searchKey == 'date:${costChange.date}') ? Colors.yellowAccent : Colors.white38,
-              //       ),
-              //     ),
-              //   ),
-              // ),
-              Positioned(
-                // アイコンのまわりの押せる範囲（padding 12）を広げた分、位置を外側に寄せて、見た目の位置は前とほぼ同じにする
-                right: 6,
-                bottom: 4,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => setState(() => focusedDate = (focusedDate == costChange.date) ? null : costChange.date),
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Icon(
-                      (focusedDate == costChange.date) ? Icons.visibility : Icons.visibility_outlined,
-                      size: 22,
-                      color: (focusedDate == costChange.date) ? dateColor : Colors.white38,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ],
+        return CostChangeDateCard(
+          costChange: costChange,
+          count: count,
+          selected: selected,
+          showLinkedColor: selectedYear != null && selectedMonth != null,
+          linkedCardColor: linkedCardColor,
+          onTapRed: () => _onTapRed(j),
         );
       },
     );
@@ -1271,10 +1151,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
                   GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTap: () => _onTapRed(j),
-                    child: Padding(
+                    child: const Padding(
                       // 指で押しやすいように、触れる範囲を丸より大きくする
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 14),
-                      child: _dot(const Color(0xFFE8352B)),
+                      padding: EdgeInsets.symmetric(horizontal: 6, vertical: 14),
+                      child: LinkDot(color: Color(0xFFE8352B)),
                     ),
                   ),
                   Expanded(
@@ -1327,29 +1207,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
                 top: 6,
                 right: 8,
                 // 押すと、同じ組（同じ色のラベル）のカードの枠を黄色にする。もう一度押すと元に戻す
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
+                child: DuplicateLabelButton(
+                  color: duplicateColorMap[rel.fundName] ?? Colors.orangeAccent,
+                  selected: highlightedDuplicateFundName == rel.fundName,
                   onTap: () => setState(() {
                     highlightedDuplicateFundName = (highlightedDuplicateFundName == rel.fundName) ? null : rel.fundName;
                   }),
-                  child: Padding(
-                    padding: const EdgeInsets.all(6),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                      decoration: BoxDecoration(
-                        // 「重複」の組ごとに色を変える。押しているときは、その色で塗る
-                        color: (highlightedDuplicateFundName == rel.fundName)
-                            ? (duplicateColorMap[rel.fundName] ?? Colors.orangeAccent).withValues(alpha: 0.3)
-                            : null,
-                        border: Border.all(color: duplicateColorMap[rel.fundName] ?? Colors.orangeAccent),
-                        borderRadius: BorderRadius.circular(3),
-                      ),
-                      child: Text(
-                        '重複',
-                        style: TextStyle(fontSize: 11, color: duplicateColorMap[rel.fundName] ?? Colors.orangeAccent),
-                      ),
-                    ),
-                  ),
                 ),
               ),
             // 右下の目のアイコン：押すと、このカード以外の線を消す。もう一度押すと元に戻す
@@ -1360,69 +1223,26 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
               Positioned(
                 right: 52,
                 bottom: 4,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
+                child: CardIconButton(
+                  icon: Icons.search,
+                  color: searchRelIndexSet.contains(j) ? Colors.yellowAccent : Colors.white38,
                   onTap: () => _onTapSearchRel(j),
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Icon(
-                      Icons.search,
-                      size: 22,
-                      color: searchRelIndexSet.contains(j) ? Colors.yellowAccent : Colors.white38,
-                    ),
-                  ),
                 ),
               ),
               Positioned(
                 // アイコンのまわりの押せる範囲（padding 12）を広げた分、位置を外側に寄せて、見た目の位置は前とほぼ同じにする
                 right: 6,
                 bottom: 4,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
+                child: CardIconButton(
+                  icon: (focusedRelIndex == j) ? Icons.visibility : Icons.visibility_outlined,
+                  color: (focusedRelIndex == j) ? relColor : Colors.white38,
                   onTap: () => setState(() => focusedRelIndex = (focusedRelIndex == j) ? null : j),
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Icon(
-                      (focusedRelIndex == j) ? Icons.visibility : Icons.visibility_outlined,
-                      size: 22,
-                      color: (focusedRelIndex == j) ? relColor : Colors.white38,
-                    ),
-                  ),
                 ),
               ),
             ],
           ],
         );
       },
-    );
-  }
-
-  /// 左の箱の「rel：」「date：」の行（紐付いていないときは「未設定」を黄色で出す）
-  Widget _linkText({required String label, required String? value}) {
-    return Text.rich(
-      TextSpan(
-        text: '$label：',
-        children: <TextSpan>[
-          TextSpan(
-            text: value ?? '未設定',
-            style: (value == null) ? const TextStyle(color: Colors.yellowAccent) : null,
-          ),
-        ],
-      ),
-      style: const TextStyle(fontSize: 10, color: Colors.grey),
-    );
-  }
-
-  ///
-  Widget _dot(Color color, {Color borderColor = const Color(0xFF1B2A38), double borderWidth = 2}) {
-    return Container(
-      width: dotRadius * 2,
-      height: dotRadius * 2,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: color,
-        border: Border.all(color: borderColor, width: borderWidth),
-      ),
     );
   }
 }

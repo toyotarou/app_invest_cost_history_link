@@ -138,7 +138,7 @@ class ToushiShintaku extends Notifier<ToushiShintakuState> {
       final int costDiff = (prevCost == null) ? 0 : totalCost - prevCost;
 
       if (costDiff != 0) {
-        result.add(CostChangeDateModel(date: date, cost: totalCost, costDiff: costDiff));
+        result.add(CostChangeDateModel(date: date, costDiff: costDiff));
       }
 
       prevCost = totalCost;
