@@ -47,6 +47,10 @@ dependencies:
   # Freezed
   # freezed_annotation: ^2.4.1
 
+  # アイコン・スプラッシュの作成（lifetime と同じ）
+  flutter_launcher_icons: ^0.14.3
+  flutter_native_splash: ^2.3.8
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -104,3 +108,21 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
+
+# スプラッシュ（起動画面）：triangle.png を、アプリと同じ黒っぽい背景の真ん中に出す
+flutter_native_splash:
+  image: "assets/images/triangle.png"
+  color: "141218"
+  # Android 12 以降は、画像が丸く切り取られるので、三角が円の中に収まるよう余白を付けた画像を使う
+  android_12:
+    image: "assets/images/triangle_android12.png"
+    color: "141218"
+
+# アイコン：ic_launcher.png（背景の水色は ic_launcher.png の背景色に合わせた）
+flutter_icons:
+  android: "launcher_icon"
+  ios: true
+  image_path: "assets/images/ic_launcher.png"
+
+  adaptive_icon_background: "#95FFF5"
+  adaptive_icon_foreground: "assets/images/ic_launcher.png"
