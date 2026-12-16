@@ -14,20 +14,20 @@ import '../main.dart';
 import '../models/cost_change_date_model.dart';
 import '../models/relational_id_model.dart';
 import '../models/toushi_shintaku_history_model.dart';
-import '../utility/utility.dart';
+
+// 「重複」ラベルの色（getFortyEightColor）を使わなくなったので、今は使っていない
+// import '../utility/utility.dart';
 import 'components/deal_history_link_input_alert.dart';
 import 'components/rel_purchase_history_alert.dart';
 import 'components/suspicious_link_alert.dart';
 import 'parts/card_icon_button.dart';
 import 'parts/cost_change_date_card.dart';
-import 'parts/duplicate_label_button.dart';
 import 'parts/error_dialog.dart';
 import 'parts/filter_button.dart';
 import 'parts/invest_dialog.dart';
 import 'parts/link_dot.dart';
 import 'parts/link_painter.dart';
 import 'parts/link_text.dart';
-import 'parts/slash_painter.dart';
 import 'parts/year_month_filter.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
@@ -66,8 +66,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
   /// 右リストの上の、「rel」「date」「line disp」ボタンの場所の高さ（上下の余白6 + ボタン28 + 間8 + ボタン28）
   static const double rightButtonAreaHeight = 76;
 
-  /// 左リストの上の「yellow: ○/○」の段の高さ
-  static const double leftHeaderHeight = 24;
+  /// 左リストの上の「linked: ○/○」と「hide linked」ボタンの段の高さ（文字の段 22 + ボタン 28 + 下の余白 6）
+  // static const double leftHeaderHeight = 24;
+  static const double leftHeaderHeight = 56;
 
   /// 「rel」のボタンと線の色（ピンク）
   static const Color relColor = Colors.pinkAccent;
@@ -87,7 +88,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
   /// 「date」のボタンと線の色（水色）
   static const Color dateColor = Colors.lightBlueAccent;
 
-  /// rel のカードに赤い斜線を引く、「最後に買ってから何か月たったか」（毎月買っているはずなので、これだけ買っていなければ止めたもの）
+  /// 「最後に買ってから何か月たったか」（毎月買っているはずなので、これだけ買っていなければ止めたものとして、右リストに出さない）
   static const int stoppedMonths = 3;
 
   /// rel 側のリストのデータ（取引履歴の relational_id ごとに1件。relational_id の小さい順）
@@ -108,17 +109,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
   /// 左リストで、選んだカードのどれかとファンド名・注文金額・支払方法の全部が同じ取引の枠を黄色にする
   final Set<int> searchRelIndexSet = <int>{};
 
-  /// 左のカードの目で選んだ取引（追加で何枚でも選べる）。右の rel のカードで、ファンド名・注文金額・支払方法が全部同じものの枠を黄色にする
+  /// 左のカードの目で選んだ取引（追加で何枚でも選べる）。右の rel のカードで、ファンド名・注文金額・口座区分・支払方法が全部同じものの枠を黄色にする
   final Set<ToushiShintakuHistoryModel> leftEyeSet = <ToushiShintakuHistoryModel>{};
 
   /// 左のカードの「＋」で選んだ取引（受渡金額を足していく）
   final Set<ToushiShintakuHistoryModel> plusSet = <ToushiShintakuHistoryModel>{};
 
+  /// 「hide linked」ボタンで、今表示している右リスト（rel／date）で紐付け済みの取引を左リストから外しているか
+  /// （年と月の両方を選んでいるときだけ効く）
+  bool hideLinked = false;
+
   /// リストのアイコンを押して、購入履歴のダイアログを開いている rel のカード（relationalIdData の何番目か）。null は開いていない
   int? historyRelIndex;
-
-  /// 「重複」ボタンで選んだ組（ファンド名）。右リストで同じ組のカードの枠を黄色にする。null は選んでいない
-  String? highlightedDuplicateFundName;
 
   /// 紐付け（左の取引データ → 右のindex）
   /// 絞り込みで左リストの並び（index）が変わっても紐付けが崩れないように、index ではなく取引データをキーにする
@@ -359,7 +361,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
 
   @override
   Widget build(BuildContext context) {
-    final List<ToushiShintakuHistoryModel> leftList = _makeLeftList();
+    // その年・月の取引全部（紐付け済みの数・投入データ・右カードの件数は、こちらで数える）
+    // final List<ToushiShintakuHistoryModel> leftList = _makeLeftList();
+    final List<ToushiShintakuHistoryModel> periodLeftList = _makeLeftList();
+
+    // 左リストに出す取引（「hide linked」を押しているときは、紐付け済みの取引を外す）
+    final List<ToushiShintakuHistoryModel> leftList = (hideLinked && selectedYear != null && selectedMonth != null)
+        ? periodLeftList.where((ToushiShintakuHistoryModel item) => !_isLinkedNow(item)).toList()
+        : periodLeftList;
 
     // 「rel」の右リストに出すもの（relational_id_data.dart の何番目か）と、その何番目 → 右リストで上から何番目か
     final List<int> relIndexList = _makeRelIndexList(leftList: leftList);
@@ -431,7 +440,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('投資信託リレーショナルリンク'),
+        // title: const Text('投資信託リレーショナルリンク'),
+        title: const Text('Monthly Fund Linker'),
         // リストをスクロールしても、タイトルの帯の色が変わらないようにする
         // （scrolledUnderElevation: 0 だけでは変わってしまったので、スクロールの知らせを AppBar が受け取らないようにする）
         scrolledUnderElevation: 0,
@@ -472,7 +482,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
 
                   return Stack(
                     children: <Widget>[
-                      // 左リストは、「yellow: ○/○」の段の下から始まる
+                      // 左リストは、「linked: ○/○」と「hide linked」の段の下から始まる
                       Positioned(
                         left: 0,
                         // top: 0,
@@ -487,7 +497,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
                         top: rightButtonAreaHeight,
                         bottom: 0,
                         right: 0,
-                        child: _rightList(relIndexList: relIndexList, leftList: leftList),
+                        // 右カードの件数は、外している取引も入れて数える
+                        // child: _rightList(relIndexList: relIndexList, leftList: leftList),
+                        child: _rightList(relIndexList: relIndexList, leftList: periodLeftList),
                       ),
                       Positioned.fill(
                         child: IgnorePointer(
@@ -523,13 +535,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
                       ),
                       // 絞り込みボタンは、左右のリストの上の段に移した
                       // Positioned(left: 0, top: 0, width: leftWidth, height: filterAreaHeight, child: _filterButtons()),
-                      // 左リストの上の「yellow: ○/○」も線より上に置く
+                      // 左リストの上の「linked: ○/○」と「hide linked」も線より上に置く
                       Positioned(
                         left: 0,
                         top: 0,
                         width: leftWidth,
                         height: leftHeaderHeight,
-                        child: _leftHeader(leftList: leftList),
+                        // child: _leftHeader(leftList: leftList),
+                        child: _leftHeader(leftList: periodLeftList),
                       ),
                       // 「rel」「date」ボタンも線より上に置く
                       Positioned(
@@ -550,7 +563,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: <Widget>[
-                  // ボタンの上の段（ヒット数・重複数）は、何も出ていないときも高さを取っておき、リストの長さが変わらないようにする
+                  // ボタンの上の段（ヒット数）は、何も出ていないときも高さを取っておき、リストの長さが変わらないようにする
                   SizedBox(
                     height: 20,
                     child: Row(
@@ -568,17 +581,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
                               style: const TextStyle(fontSize: 12, color: Colors.yellowAccent),
                             ),
                           ),
-                        const Spacer(),
-                        // 「重複」ボタンを押しているときは、ボタンの右上に、その組（同じファンド名）が rel のデータに何件あるかを出す
-                        // （例：eMAXIS Slim 米国株式(S&P500) なら 106・110・114 の3件）
-                        if (rightListKind == RightListKind.relationalId && highlightedDuplicateFundName != null)
-                          Padding(
-                            padding: const EdgeInsets.only(right: 8, bottom: 2),
-                            child: Text(
-                              '重複 ${relationalIdData.where((RelationalIdModel rel) => rel.fundName == highlightedDuplicateFundName).length}件',
-                              style: const TextStyle(fontSize: 12, color: Colors.orangeAccent),
-                            ),
-                          ),
                       ],
                     ),
                   ),
@@ -589,7 +591,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
                     width: double.infinity,
                     height: 40,
                     onTap: () {
-                      final List<String> rowList = _makeLinkInputRowList(list: leftList);
+                      // 「hide linked」で外している取引（紐付け済み）も投入する
+                      // final List<String> rowList = _makeLinkInputRowList(list: leftList);
+                      final List<String> rowList = _makeLinkInputRowList(list: periodLeftList);
 
                       // rel と date の両方が入っている取引が1件もないときは、エラーダイアログを出す
                       if (rowList.isEmpty) {
@@ -837,7 +841,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
                   },
                 ),
               ),
-            // 目の右のヒット数：目を押しているときは、このカードとファンド名・注文金額・支払方法の全部が同じ rel のカードの数。押していないときは 0
+            // 目の右のヒット数：目を押しているときは、このカードとファンド名・注文金額・口座区分・支払方法の全部が同じ rel のカードの数。押していないときは 0
             if (selectedYear != null && selectedMonth != null && rightListKind == RightListKind.relationalId)
               Positioned(
                 right: 14,
@@ -849,6 +853,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
                               (RelationalIdModel rel) =>
                                   item.fundName == rel.fundName &&
                                   item.orderPrice == rel.orderPrice &&
+                                  // 左の目は、口座区分（「NISAつみたて投資枠」「特定」など）も同じものだけにする
+                                  item.accountKind == rel.accountKind &&
                                   _isSamePayMethod(item.payMethod, rel.payMethod),
                             )
                             .length
@@ -866,17 +872,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
     );
   }
 
-  // 今は使っていない（ボタンの右上には、押した「重複」の組の件数を出すことにしたため）
-  // /// rel のデータ（relational_id_data.dart）の中で、同じファンド名が2件以上あるファンド名（右のカードに「重複」が付くもの）
-  // Set<String> _duplicateFundNameSet() {
-  //   final Map<String, int> countMap = <String, int>{};
-  //   for (final RelationalIdModel rel in relationalIdData) {
-  //     countMap[rel.fundName] = (countMap[rel.fundName] ?? 0) + 1;
-  //   }
-
-  //   return countMap.entries.where((MapEntry<String, int> e) => e.value >= 2).map((MapEntry<String, int> e) => e.key).toSet();
-  // }
-
   /// 左のカードの目でヒットした rel のカードが1枚だけなら、右リストをそのカードが一番上に来るところまでスクロールする
   void _scrollRightListToOnlyHit({
     required ToushiShintakuHistoryModel item,
@@ -887,6 +882,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
       final RelationalIdModel rel = relationalIdData[j];
       if (item.fundName == rel.fundName &&
           item.orderPrice == rel.orderPrice &&
+          // 左の目は、口座区分（「NISAつみたて投資枠」「特定」など）も同じものだけにする
+          item.accountKind == rel.accountKind &&
           _isSamePayMethod(item.payMethod, rel.payMethod)) {
         hitRelIndexList.add(j);
       }
@@ -907,7 +904,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
     rightController.animateTo(offset, duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
   }
 
-  /// 左のカードの目で選んだ取引のどれか1つと、ファンド名・注文金額・支払方法の全部が同じ rel のカードか
+  /// 左のカードの目で選んだ取引のどれか1つと、ファンド名・注文金額・口座区分・支払方法の全部が同じ rel のカードか
   /// （「rel」を表示していて、年と月の両方を選んでいるときだけ）
   bool _isLeftEyeHit(RelationalIdModel rel) {
     return selectedYear != null &&
@@ -917,6 +914,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
           (ToushiShintakuHistoryModel item) =>
               item.fundName == rel.fundName &&
               item.orderPrice == rel.orderPrice &&
+              // 左の目は、口座区分（「NISAつみたて投資枠」「特定」など）も同じものだけにする
+              item.accountKind == rel.accountKind &&
               _isSamePayMethod(item.payMethod, rel.payMethod),
         );
   }
@@ -980,14 +979,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
     return rowList;
   }
 
-  /// 左リストの上の「yellow: ○/○」（年と月の両方を選んでいるときだけ、背景がうすい黄色のカードの数／左リストの全部の数）
+  /// 今表示している右リスト（rel／date）で、紐付け済みの取引か（左のカードの背景がうすい黄色になるもの）
+  bool _isLinkedNow(ToushiShintakuHistoryModel item) {
+    return (rightListKind == RightListKind.date) ? dateLinks[item] != null : links[item] != null;
+  }
+
+  /// 左リストの上の「linked: ○/○」（年と月の両方を選んでいるときだけ、背景がうすい黄色のカードの数／その年・月の全部の数）と「hide linked」ボタン
   Widget _leftHeader({required List<ToushiShintakuHistoryModel> leftList}) {
-    final int yellowCount = leftList
-        .where(
-          (ToushiShintakuHistoryModel item) =>
-              (rightListKind == RightListKind.date) ? dateLinks[item] != null : links[item] != null,
-        )
-        .length;
+    // final int yellowCount = leftList
+    //     .where(
+    //       (ToushiShintakuHistoryModel item) =>
+    //           (rightListKind == RightListKind.date) ? dateLinks[item] != null : links[item] != null,
+    //     )
+    //     .length;
+    final int yellowCount = leftList.where(_isLinkedNow).length;
 
     // 紐付けが間違っているかもしれない取引（年・月の絞り込みに関係なく、取引履歴の全部から探す）
     final Map<ToushiShintakuHistoryModel, ({int majorRelationalId, int majorCount})> suspiciousLinkMap =
@@ -996,32 +1001,61 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
     return Container(
       color: Theme.of(context).scaffoldBackgroundColor,
       padding: const EdgeInsets.symmetric(horizontal: 10),
-      alignment: Alignment.centerLeft,
+      alignment: Alignment.topLeft,
       // child: (selectedYear != null && selectedMonth != null)
       //     ? Text(
       //         'yellow: $yellowCount/${leftList.length}',
       //         style: const TextStyle(fontSize: 12, color: Colors.yellowAccent),
       //       )
       //     : null,
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          if (selectedYear != null && selectedMonth != null)
-            Text(
-              'yellow: $yellowCount/${leftList.length}',
-              style: const TextStyle(fontSize: 12, color: Colors.yellowAccent),
+          SizedBox(
+            height: 22,
+            child: Row(
+              children: <Widget>[
+                if (selectedYear != null && selectedMonth != null)
+                  Text(
+                    // 'yellow: $yellowCount/${leftList.length}',
+                    'linked: $yellowCount/${leftList.length}',
+                    style: const TextStyle(fontSize: 12, color: Colors.yellowAccent),
+                  ),
+                const Spacer(),
+                // 間違っているかもしれない紐付けがあるときだけ出す。押すと一覧のダイアログ
+                if (suspiciousLinkMap.isNotEmpty)
+                  GestureDetector(
+                    onTap: () => InvestDialog(
+                      context: context,
+                      widget: SuspiciousLinkAlert(
+                        rowList: _makeSuspiciousLinkRowList(suspiciousLinkMap: suspiciousLinkMap),
+                      ),
+                    ),
+                    child: Text(
+                      'check: ${suspiciousLinkMap.length}',
+                      style: const TextStyle(fontSize: 12, color: Colors.redAccent, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+              ],
             ),
-          const Spacer(),
-          // 間違っているかもしれない紐付けがあるときだけ出す。押すと一覧のダイアログ
-          if (suspiciousLinkMap.isNotEmpty)
-            GestureDetector(
-              onTap: () => InvestDialog(
-                context: context,
-                widget: SuspiciousLinkAlert(rowList: _makeSuspiciousLinkRowList(suspiciousLinkMap: suspiciousLinkMap)),
-              ),
-              child: Text(
-                'check: ${suspiciousLinkMap.length}',
-                style: const TextStyle(fontSize: 12, color: Colors.redAccent, fontWeight: FontWeight.bold),
-              ),
+          ),
+          // 紐付け済みの取引を左リストから外す／元に戻すボタン（年と月の両方を選んでいるときだけ出す）
+          // 文字は「押すとどうなるか」にする（外していないときは hide linked、外しているときは show linked）
+          if (selectedYear != null && selectedMonth != null)
+            FilterButton(
+              label: hideLinked ? 'show linked' : 'hide linked',
+              selected: hideLinked,
+              width: 120,
+              // onTap: () => setState(() => hideLinked = !hideLinked),
+              onTap: () {
+                // 全部紐付け済みのときに隠すと、左リストに何も出なくなるので、隠さずにエラーダイアログを出す
+                if (!hideLinked && leftList.isNotEmpty && yellowCount == leftList.length) {
+                  error_dialog(context: context, title: '隠せません。', content: 'この月の取引は、すべて紐付け済みです');
+                  return;
+                }
+
+                setState(() => hideLinked = !hideLinked);
+              },
             ),
         ],
       ),
@@ -1138,12 +1172,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
       periodEnd = selectedYear.toString();
     }
 
+    // relational_id ごとの、前回買った日（買うのを止めた rel を出さないために使う）
+    final Map<int, String> lastOrderDateMap = _makeLastOrderDateMap();
+
     for (int j = 0; j < relationalIdData.length; j++) {
       final RelationalIdModel rel = relationalIdData[j];
 
       // 年を選んでいないとき（何も選んでいない・月だけ）は、全部出す
       if (periodEnd == '') {
         result.add(j);
+        continue;
+      }
+
+      // 年を選んでいるときは、買うのを止めた rel（前は斜線を引いていたカード）は出さない
+      // ただし、その期間にまた買っているもの（例：114 は 2024-07 のあと 2026-01 から買い始めた）は出す
+      if (_isStoppedRel(lastOrderDate: lastOrderDateMap[rel.relationalId]) && !_isBoughtInPeriod(rel: rel)) {
         continue;
       }
 
@@ -1186,11 +1229,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
   //           (item.fundName == rel.fundName && item.accountKind == rel.accountKind),
   //     );
 
-  //     // 「重複」ボタンで選んでいる組（同じファンド名）のカードは、その期間に買っていなくても全部出す
-  //     final bool inHighlightedDuplicate = highlightedDuplicateFundName != null && rel.fundName == highlightedDuplicateFundName;
-
-  //     // if (bought) {
-  //     if (bought || inHighlightedDuplicate) {
+  //     if (bought) {
   //       result.add(j);
   //     }
   //   }
@@ -1246,7 +1285,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
   /// 「rel」が押されたときの右リスト（relational_id_data.dart のデータ）
   /// rel を買うのを止めたか（最後に買った日が、基準の日の stoppedMonths か月より前か）
   /// 基準の日：年と月を選んでいればその月の1日、年だけならその年の1月1日
-  /// 年を選んでいないとき（全期間を出しているとき）は、どの時点で見るかが決まらないので斜線を引かない
+  /// 年を選んでいないとき（全期間を出しているとき）は、どの時点で見るかが決まらないので、止めたことにしない
   /// 一度も買っていない（最後に買った日が無い）ものは止めたことにしない
   bool _isStoppedRel({required String? lastOrderDate}) {
     if (selectedYear == null) {
@@ -1272,20 +1311,28 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
     return lastDate.isBefore(limitDate);
   }
 
-  ///
-  Widget _rightRelationalIdList({required List<int> relIndexList, required List<ToushiShintakuHistoryModel> leftList}) {
-    // 年・月を選んでいるときは、件数を、今の左リスト（その年・月の取引）の中で紐付いている数にする
-    final bool yearOrMonthSelected = selectedYear != null || selectedMonth != null;
-    final Map<int, int> countInLeftList = <int, int>{};
-    for (final ToushiShintakuHistoryModel item in leftList) {
-      final int? relIndex = links[item];
-      if (relIndex != null) {
-        countInLeftList[relIndex] = (countInLeftList[relIndex] ?? 0) + 1;
-      }
+  /// 選んでいる期間（年と月なら その月、年だけなら その年）に、この rel を買っているか
+  /// relational_id がまだ入っていない取引は、ファンド名と口座区分が同じなら買ったとみなす
+  bool _isBoughtInPeriod({required RelationalIdModel rel}) {
+    if (selectedYear == null) {
+      return false;
     }
 
-    // relational_id ごとの、いちばん新しい注文日（テーブルの relational_id で数える）
-    // 年・月を選んでいるときは、その期間より前の取引の中で、いちばん新しい注文日（＝前回買った日）にする
+    final String period = (selectedMonth != null)
+        ? '$selectedYear-${selectedMonth.toString().padLeft(2, '0')}'
+        : selectedYear.toString();
+
+    return toushiShintakuHistoryState.toushiShintakuHistoryList.any(
+      (ToushiShintakuHistoryModel item) =>
+          (item.relationalId == rel.relationalId ||
+              (item.relationalId == 0 && item.fundName == rel.fundName && item.accountKind == rel.accountKind)) &&
+          item.orderDate.startsWith(period),
+    );
+  }
+
+  /// relational_id ごとの、いちばん新しい注文日（テーブルの relational_id で数える）
+  /// 年・月を選んでいるときは、その期間より前の取引の中で、いちばん新しい注文日（＝前回買った日）にする
+  Map<int, String> _makeLastOrderDateMap() {
     String periodStart = '';
     if (selectedYear != null && selectedMonth != null) {
       periodStart = '$selectedYear-${selectedMonth.toString().padLeft(2, '0')}';
@@ -1310,20 +1357,23 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
       }
     }
 
-    // rel のデータ全体（relational_id_data.dart の24件）での、ファンド名ごとの件数（2件以上なら「重複」）
-    final Map<String, int> fundNameCountInRelList = <String, int>{};
-    for (final RelationalIdModel rel in relationalIdData) {
-      fundNameCountInRelList[rel.fundName] = (fundNameCountInRelList[rel.fundName] ?? 0) + 1;
-    }
+    return lastOrderDateMap;
+  }
 
-    // 「重複」の組（同じファンド名）ごとのラベルの色。rel のデータで先に出てくる組から順に、48色を割り当てる
-    final List<Color> fortyEightColor = Utility().getFortyEightColor();
-    final Map<String, Color> duplicateColorMap = <String, Color>{};
-    for (final RelationalIdModel rel in relationalIdData) {
-      if ((fundNameCountInRelList[rel.fundName] ?? 0) >= 2 && !duplicateColorMap.containsKey(rel.fundName)) {
-        duplicateColorMap[rel.fundName] = fortyEightColor[duplicateColorMap.length % fortyEightColor.length];
+  ///
+  Widget _rightRelationalIdList({required List<int> relIndexList, required List<ToushiShintakuHistoryModel> leftList}) {
+    // 年・月を選んでいるときは、件数を、今の左リスト（その年・月の取引）の中で紐付いている数にする
+    final bool yearOrMonthSelected = selectedYear != null || selectedMonth != null;
+    final Map<int, int> countInLeftList = <int, int>{};
+    for (final ToushiShintakuHistoryModel item in leftList) {
+      final int? relIndex = links[item];
+      if (relIndex != null) {
+        countInLeftList[relIndex] = (countInLeftList[relIndex] ?? 0) + 1;
       }
     }
+
+    // relational_id ごとの、いちばん新しい注文日（右リストに出すものを決めるときにも使うので、別の関数にした）
+    final Map<int, String> lastOrderDateMap = _makeLastOrderDateMap();
 
     return ListView.builder(
       controller: rightController,
@@ -1341,9 +1391,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
             : links.values.where((int v) => v == j).length;
         final bool selected = selectedRight == j;
 
-        // 最後に買った日が、基準の日（年・月を選んでいればその期間の始まり、選んでいなければ今日）の stoppedMonths か月より前なら、買うのを止めたもの
-        final bool stopped = _isStoppedRel(lastOrderDate: lastOrderDateMap[rel.relationalId]);
-
         return Stack(
           children: <Widget>[
             Container(
@@ -1355,12 +1402,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
                     : ((selectedYear != null && selectedMonth != null && count > 0)
                           ? linkedCardColor
                           : const Color(0xFF1E1E1E)),
-                // 赤丸で選んでいるときは赤、「重複」ボタンで選んだ組のカードと、左のカードの目で選んだ取引に当てはまるカードは黄色
+                // 赤丸で選んでいるときは赤、左のカードの目で選んだ取引に当てはまるカードは黄色
                 // border: Border.all(color: selected ? Colors.red : Colors.white70, width: 2),
                 border: Border.all(
                   color: selected
                       ? Colors.red
-                      : (highlightedDuplicateFundName == rel.fundName || _isLeftEyeHit(rel))
+                      : _isLeftEyeHit(rel)
                       ? Colors.yellowAccent
                       : Colors.white70,
                   width: 2,
@@ -1421,32 +1468,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
                 ],
               ),
             ),
-            // 買うのを止めた rel のカードは、右上から左下に赤い斜線を引く（ボタンは押せるように、斜線は触っても反応しない）
-            if (stopped)
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
-                    child: CustomPaint(painter: SlashPainter(color: Colors.redAccent.withValues(alpha: 0.8))),
-                  ),
-                ),
-              ),
-            // rel のデータの中に、同じファンド名のものがほかにもあるときは、右上に「重複」と出す（年・月の選択に関係なく、いつも出す）
-            // if (yearOrMonthSelected && count >= 2)
-            if ((fundNameCountInRelList[rel.fundName] ?? 0) >= 2)
-              Positioned(
-                // 押せる範囲（padding 6）を広げた分、位置を外側に寄せる
-                top: 6,
-                right: 8,
-                // 押すと、同じ組（同じ色のラベル）のカードの枠を黄色にする。もう一度押すと元に戻す
-                child: DuplicateLabelButton(
-                  color: duplicateColorMap[rel.fundName] ?? Colors.orangeAccent,
-                  selected: highlightedDuplicateFundName == rel.fundName,
-                  onTap: () => setState(() {
-                    highlightedDuplicateFundName = (highlightedDuplicateFundName == rel.fundName) ? null : rel.fundName;
-                  }),
-                ),
-              ),
             // 右下の目のアイコン：押すと、このカード以外の線を消す。もう一度押すと元に戻す
             // 押しやすいように、カードの右と下の端から少し離す
             // 年と月の両方を選んでいるとき（投入済みの線が出るとき）だけ出す
@@ -1464,16 +1485,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
                     setState(() => historyRelIndex = j);
 
                     await InvestDialog(
-                    context: context,
-                    widget: RelPurchaseHistoryAlert(
-                      rel: rel,
-                      // 画面で紐付けを変えたものも入るように、テーブルの relational_id ではなく今の紐付け（links）で集める
-                      itemList: links.entries
-                          .where((MapEntry<ToushiShintakuHistoryModel, int> e) => e.value == j)
-                          .map((MapEntry<ToushiShintakuHistoryModel, int> e) => e.key)
-                          .toList(),
-                      dateLinkMap: dateLinks,
-                    ),
+                      context: context,
+                      widget: RelPurchaseHistoryAlert(
+                        rel: rel,
+                        // 画面で紐付けを変えたものも入るように、テーブルの relational_id ではなく今の紐付け（links）で集める
+                        itemList: links.entries
+                            .where((MapEntry<ToushiShintakuHistoryModel, int> e) => e.value == j)
+                            .map((MapEntry<ToushiShintakuHistoryModel, int> e) => e.key)
+                            .toList(),
+                        dateLinkMap: dateLinks,
+                      ),
                     );
 
                     // ダイアログを閉じたら、元の色に戻す
