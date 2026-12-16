@@ -687,6 +687,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
                     width: double.infinity,
                     height: 40,
                     onTap: () {
+                      // 紐付けは年・月を決めてからしかしないので、年と月の両方を選んでいないときは投入させない
+                      // （選ばずに押すと、全期間の取引をまとめて送ってしまうため）
+                      if (selectedYear == null || selectedMonth == null) {
+                        error_dialog(context: context, title: '投入できません。', content: '年と月を選んでから投入してください');
+                        return;
+                      }
+
                       // 「hide linked」で外している取引（紐付け済み）も投入する
                       // final List<String> rowList = _makeLinkInputRowList(list: leftList);
                       final List<String> rowList = _makeLinkInputRowList(list: periodLeftList);

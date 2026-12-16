@@ -64,6 +64,15 @@ class ToushiShintakuHistory extends Notifier<ToushiShintakuHistoryState> {
       for (final dynamic item in data) {
         final ToushiShintakuHistoryModel val = ToushiShintakuHistoryModel.fromJson(item as Map<String, dynamic>);
 
+        // relational_id・cost_change_date が 777 か 999 の取引（2021年の分・対象外にした分）は、この app では完全に無視する
+        // （左右のリスト・「最終：」の日付・買ったことがあるかの判定・購入履歴のどれにも使わない）
+        if (val.relationalId == 777 ||
+            val.relationalId == 999 ||
+            val.costChangeDate == '777' ||
+            val.costChangeDate == '999') {
+          continue;
+        }
+
         list.add(val);
 
         (map['${val.relationalId}'] ??= <ToushiShintakuHistoryModel>[]).add(val);
