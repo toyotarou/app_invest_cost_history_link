@@ -37,6 +37,9 @@ dependencies:
 
   http: ^1.2.1
 
+  # グラフ（lifetime と同じ）
+  fl_chart: ^0.69.0
+
   # Riverpod
   flutter_riverpod: ^2.5.1
   hooks_riverpod: ^2.5.1

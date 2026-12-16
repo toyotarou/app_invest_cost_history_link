@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../../extensions/extensions.dart';
 import '../../models/relational_id_model.dart';
 import '../../models/toushi_shintaku_history_model.dart';
+import '../parts/invest_dialog.dart';
+import 'rel_suuryou_line_chart_alert.dart';
 
 /// rel のカードのリストアイコンを押したときのダイアログの中身
 /// その rel に紐付いている取引のうち、押したカードと注文金額・支払方法が同じもの（購入履歴）を、注文日の古い順に年ごとに区切って出す
@@ -39,18 +41,19 @@ class RelPurchaseHistoryAlert extends StatelessWidget {
     //   });
     // 「date」が 777 の取引は出さない
     // 押したカードと注文金額・支払方法が同じ取引だけを出す（楽天キャッシュと楽天ペイ残高は同じとみなす）
-    final List<ToushiShintakuHistoryModel> sortedList = itemList
-        .where(
-          (ToushiShintakuHistoryModel item) =>
-              dateLinkMap[item] != '777' &&
-              item.orderPrice == rel.orderPrice &&
-              _normalizePayMethod(item.payMethod) == _normalizePayMethod(rel.payMethod),
-        )
-        .toList()
-      ..sort((ToushiShintakuHistoryModel a, ToushiShintakuHistoryModel b) {
-        final int compare = a.orderDate.compareTo(b.orderDate);
-        return (compare != 0) ? compare : a.id.compareTo(b.id);
-      });
+    final List<ToushiShintakuHistoryModel> sortedList =
+        itemList
+            .where(
+              (ToushiShintakuHistoryModel item) =>
+                  dateLinkMap[item] != '777' &&
+                  item.orderPrice == rel.orderPrice &&
+                  _normalizePayMethod(item.payMethod) == _normalizePayMethod(rel.payMethod),
+            )
+            .toList()
+          ..sort((ToushiShintakuHistoryModel a, ToushiShintakuHistoryModel b) {
+            final int compare = a.orderDate.compareTo(b.orderDate);
+            return (compare != 0) ? compare : a.id.compareTo(b.id);
+          });
 
     // 全部の受渡金額の合計（上の段に出していたが、いらなくなった）
     // final int totalPayPrice = sortedList.fold(0, (int sum, ToushiShintakuHistoryModel item) => sum + item.payPrice);
@@ -153,7 +156,23 @@ class RelPurchaseHistoryAlert extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
-                          Text('${rel.orderPrice.toCurrency()}円', style: const TextStyle(fontSize: 12, color: amountColor)),
+                          Text(
+                            '${rel.orderPrice.toCurrency()}円',
+                            style: const TextStyle(fontSize: 12, color: amountColor),
+                          ),
+                          // グラフのアイコン：押すと、積立購入の口数の折れ線グラフをダイアログで出す
+                          GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => InvestDialog(
+                              context: context,
+                              widget: RelSuuryouLineChartAlert(rel: rel, itemList: sortedList),
+                            ),
+                            child: const Padding(
+                              padding: EdgeInsets.only(left: 10),
+                              // child: Icon(Icons.currency_yen, size: 20, color: Colors.yellowAccent),
+                              child: Icon(Icons.stacked_line_chart, size: 20, color: Colors.yellowAccent),
+                            ),
+                          ),
                         ],
                       ),
                       // 合計金額はいらなくなった
@@ -178,7 +197,9 @@ class RelPurchaseHistoryAlert extends StatelessWidget {
                     clipBehavior: Clip.antiAlias,
                     padding: const EdgeInsets.symmetric(horizontal: 6),
                     child: sortedList.isEmpty
-                        ? const Center(child: Text('購入履歴がありません', style: TextStyle(color: Colors.grey)))
+                        ? const Center(
+                            child: Text('購入履歴がありません', style: TextStyle(color: Colors.grey)),
+                          )
                         : ListView(children: rowList),
                   ),
                 ),
@@ -225,7 +246,23 @@ class RelPurchaseHistoryAlert extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: <Widget>[
-              Text(item.orderDate, style: const TextStyle(fontSize: 12)),
+              // Text(item.orderDate, style: const TextStyle(fontSize: 12)),
+              // 注文日の右に、取引の種類（積立購入・再投資・スポット購入・償還）を出す
+              // 償還（ファンドが終わってお金が戻ってきたもの）だけは、買ったものと違うので赤くする
+              Row(
+                children: <Widget>[
+                  Text(item.orderDate, style: const TextStyle(fontSize: 12)),
+                  const SizedBox(width: 8),
+                  Text(
+                    item.dealKind,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: (item.dealKind == '償還') ? Colors.redAccent : Colors.white70,
+                      fontWeight: (item.dealKind == '償還') ? FontWeight.bold : FontWeight.normal,
+                    ),
+                  ),
+                ],
+              ),
               Text(item.id.toString(), style: const TextStyle(fontSize: 11, color: Colors.grey)),
             ],
           ),
@@ -253,6 +290,14 @@ class RelPurchaseHistoryAlert extends StatelessWidget {
               ),
               Text('date：${dateLinkMap[item] ?? '未設定'}', style: const TextStyle(fontSize: 11, color: Colors.grey)),
             ],
+          ),
+          // 受渡金額 ÷ 基準価額 × 10,000 ＝ 買えた口数（基準価額は 1万口あたりの値段）
+          // 前は「受渡金額 ÷ (基準価額 / 10,000口)」の形にしていた（同じ計算だが、かっこがあって読みにくかった）
+          Text(
+            // '${item.payPrice.toCurrency()}円 ÷ (${item.kijunPrice.toCurrency()}円 / 10,000口) = ${item.suuryou.toCurrency()}口',
+            '${item.payPrice.toCurrency()}円 ÷ ${item.kijunPrice.toCurrency()}円 × 10,000 = ${item.suuryou.toCurrency()}口',
+            // style: const TextStyle(fontSize: 11, color: Colors.white70),
+            style: const TextStyle(fontSize: 11, color: Colors.orangeAccent),
           ),
         ],
       ),
