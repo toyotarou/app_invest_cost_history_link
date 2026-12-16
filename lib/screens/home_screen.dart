@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../const/relational_id_data.dart';
+// rel のデータは取引履歴から作るようにしたので、今は使っていない
+// import '../const/relational_id_data.dart';
 
 // 絞り込んだ一覧から日付を取るようにしたので、今は使っていない
 // import '../controllers/_get_data/toushi_shintaku/toushi_shintaku.dart';
@@ -15,6 +16,8 @@ import '../models/relational_id_model.dart';
 import '../models/toushi_shintaku_history_model.dart';
 import '../utility/utility.dart';
 import 'components/deal_history_link_input_alert.dart';
+import 'components/rel_purchase_history_alert.dart';
+import 'components/suspicious_link_alert.dart';
 import 'parts/card_icon_button.dart';
 import 'parts/cost_change_date_card.dart';
 import 'parts/duplicate_label_button.dart';
@@ -24,6 +27,7 @@ import 'parts/invest_dialog.dart';
 import 'parts/link_dot.dart';
 import 'parts/link_painter.dart';
 import 'parts/link_text.dart';
+import 'parts/slash_painter.dart';
 import 'parts/year_month_filter.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
@@ -83,6 +87,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
   /// 「date」のボタンと線の色（水色）
   static const Color dateColor = Colors.lightBlueAccent;
 
+  /// rel のカードに赤い斜線を引く、「最後に買ってから何か月たったか」（毎月買っているはずなので、これだけ買っていなければ止めたもの）
+  static const int stoppedMonths = 3;
+
+  /// rel 側のリストのデータ（取引履歴の relational_id ごとに1件。relational_id の小さい順）
+  /// 前は relational_id_data.dart の静的データだった
+  List<RelationalIdModel> relationalIdData = <RelationalIdModel>[];
+
   /// 右リストに表示しているもの（null はまだどちらも押していない）
   RightListKind? rightListKind = RightListKind.relationalId;
 
@@ -102,6 +113,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
 
   /// 左のカードの「＋」で選んだ取引（受渡金額を足していく）
   final Set<ToushiShintakuHistoryModel> plusSet = <ToushiShintakuHistoryModel>{};
+
+  /// リストのアイコンを押して、購入履歴のダイアログを開いている rel のカード（relationalIdData の何番目か）。null は開いていない
+  int? historyRelIndex;
 
   /// 「重複」ボタンで選んだ組（ファンド名）。右リストで同じ組のカードの枠を黄色にする。null は選んでいない
   String? highlightedDuplicateFundName;
@@ -141,8 +155,50 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
       ToushiShintakuHistoryState? previous,
       ToushiShintakuHistoryState next,
     ) {
+      relationalIdData = _makeRelationalIdData(list: next.toushiShintakuHistoryList);
+
       _setLinksFromTable(list: next.toushiShintakuHistoryList);
     }, fireImmediately: true);
+  }
+
+  /// 取引履歴から rel 側のリストのデータを作る
+  /// relational_id ごとに、注文日が一番新しい取引（同じ日なら id の大きい方）のファンド名・口座区分・注文金額・支払方法を使う
+  /// relational_id が無い（0）取引と、777・999 は入れない
+  List<RelationalIdModel> _makeRelationalIdData({required List<ToushiShintakuHistoryModel> list}) {
+    final Map<int, ToushiShintakuHistoryModel> latestMap = <int, ToushiShintakuHistoryModel>{};
+
+    for (final ToushiShintakuHistoryModel item in list) {
+      if (item.relationalId == 0 || item.relationalId == 777 || item.relationalId == 999) {
+        continue;
+      }
+
+      final ToushiShintakuHistoryModel? latest = latestMap[item.relationalId];
+      if (latest == null ||
+          item.orderDate.compareTo(latest.orderDate) > 0 ||
+          (item.orderDate == latest.orderDate && item.id > latest.id)) {
+        latestMap[item.relationalId] = item;
+      }
+    }
+
+    final List<int> relationalIdList = latestMap.keys.toList()..sort();
+
+    return relationalIdList.map((int relationalId) {
+      final ToushiShintakuHistoryModel item = latestMap[relationalId]!;
+      return RelationalIdModel(
+        fundName: item.fundName,
+        accountKind: item.accountKind,
+        orderPrice: item.orderPrice,
+        payMethod: item.payMethod,
+        relationalId: relationalId,
+      );
+    }).toList();
+  }
+
+  /// 支払方法が同じか（「楽天キャッシュ」と「楽天ペイ残高」は、楽天側の都合で名前が変わっただけなので同じとみなす）
+  bool _isSamePayMethod(String a, String b) {
+    String normalize(String payMethod) => (payMethod == '楽天キャッシュ') ? '楽天ペイ残高' : payMethod;
+
+    return normalize(a) == normalize(b);
   }
 
   /// テーブルに入っている紐付けを、links（rel）・dateLinks（date）に入れる
@@ -621,6 +677,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
         // 虫メガネで選んだカードと、ファンド名・注文金額・支払方法の全部が同じ取引か（どれか1つでも当てはまれば黄色。「rel」を表示していて、年と月の両方を選んでいるときだけ）
         final bool searchHit = _isSearchHit(item);
 
+        // 紐付けが間違っているかもしれない取引か（枠を赤にする。虫メガネの黄色の方を優先する）
+        final bool suspicious = _makeSuspiciousLinkMap().containsKey(item);
+
         return Stack(
           children: <Widget>[
             GestureDetector(
@@ -649,7 +708,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
                           ((rightListKind == RightListKind.date) ? dateLinks[item] != null : linked != null))
                       ? linkedCardColor
                       : const Color(0xFF1E1E1E),
-                  border: Border.all(color: searchHit ? Colors.yellowAccent : Colors.white70, width: 2),
+                  // border: Border.all(color: searchHit ? Colors.yellowAccent : Colors.white70, width: 2),
+                  border: Border.all(
+                    color: searchHit ? Colors.yellowAccent : (suspicious ? Colors.redAccent : Colors.white70),
+                    width: 2,
+                  ),
                 ),
                 child: Row(
                   children: <Widget>[
@@ -786,7 +849,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
                               (RelationalIdModel rel) =>
                                   item.fundName == rel.fundName &&
                                   item.orderPrice == rel.orderPrice &&
-                                  item.payMethod == rel.payMethod,
+                                  _isSamePayMethod(item.payMethod, rel.payMethod),
                             )
                             .length
                             .toString()
@@ -822,7 +885,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
     final List<int> hitRelIndexList = <int>[];
     for (int j = 0; j < relationalIdData.length; j++) {
       final RelationalIdModel rel = relationalIdData[j];
-      if (item.fundName == rel.fundName && item.orderPrice == rel.orderPrice && item.payMethod == rel.payMethod) {
+      if (item.fundName == rel.fundName &&
+          item.orderPrice == rel.orderPrice &&
+          _isSamePayMethod(item.payMethod, rel.payMethod)) {
         hitRelIndexList.add(j);
       }
     }
@@ -850,7 +915,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
         rightListKind == RightListKind.relationalId &&
         leftEyeSet.any(
           (ToushiShintakuHistoryModel item) =>
-              item.fundName == rel.fundName && item.orderPrice == rel.orderPrice && item.payMethod == rel.payMethod,
+              item.fundName == rel.fundName &&
+              item.orderPrice == rel.orderPrice &&
+              _isSamePayMethod(item.payMethod, rel.payMethod),
         );
   }
 
@@ -862,7 +929,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
         rightListKind == RightListKind.relationalId &&
         searchRelIndexSet.any((int relIndex) {
           final RelationalIdModel rel = relationalIdData[relIndex];
-          return item.fundName == rel.fundName && item.orderPrice == rel.orderPrice && item.payMethod == rel.payMethod;
+          return item.fundName == rel.fundName &&
+              item.orderPrice == rel.orderPrice &&
+              _isSamePayMethod(item.payMethod, rel.payMethod);
         });
   }
 
@@ -920,17 +989,96 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
         )
         .length;
 
+    // 紐付けが間違っているかもしれない取引（年・月の絞り込みに関係なく、取引履歴の全部から探す）
+    final Map<ToushiShintakuHistoryModel, ({int majorRelationalId, int majorCount})> suspiciousLinkMap =
+        _makeSuspiciousLinkMap();
+
     return Container(
       color: Theme.of(context).scaffoldBackgroundColor,
-      padding: const EdgeInsets.only(left: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 10),
       alignment: Alignment.centerLeft,
-      child: (selectedYear != null && selectedMonth != null)
-          ? Text(
+      // child: (selectedYear != null && selectedMonth != null)
+      //     ? Text(
+      //         'yellow: $yellowCount/${leftList.length}',
+      //         style: const TextStyle(fontSize: 12, color: Colors.yellowAccent),
+      //       )
+      //     : null,
+      child: Row(
+        children: <Widget>[
+          if (selectedYear != null && selectedMonth != null)
+            Text(
               'yellow: $yellowCount/${leftList.length}',
               style: const TextStyle(fontSize: 12, color: Colors.yellowAccent),
-            )
-          : null,
+            ),
+          const Spacer(),
+          // 間違っているかもしれない紐付けがあるときだけ出す。押すと一覧のダイアログ
+          if (suspiciousLinkMap.isNotEmpty)
+            GestureDetector(
+              onTap: () => InvestDialog(
+                context: context,
+                widget: SuspiciousLinkAlert(rowList: _makeSuspiciousLinkRowList(suspiciousLinkMap: suspiciousLinkMap)),
+              ),
+              child: Text(
+                'check: ${suspiciousLinkMap.length}',
+                style: const TextStyle(fontSize: 12, color: Colors.redAccent, fontWeight: FontWeight.bold),
+              ),
+            ),
+        ],
+      ),
     );
+  }
+
+  /// 紐付けが間違っているかもしれない取引を探す
+  /// 同じファンド名・口座区分の取引は同じ rel のはずなので、その中で一番多い rel と違う rel が付いている取引を拾う
+  /// （一番多い rel が2つ以上あって決められないときは、その組の取引を全部拾う）
+  /// 値は、その組で一番多い rel と件数
+  Map<ToushiShintakuHistoryModel, ({int majorRelationalId, int majorCount})> _makeSuspiciousLinkMap() {
+    // ファンド名・口座区分ごとに、rel ごとの件数を数える
+    final Map<String, Map<int, int>> countMap = <String, Map<int, int>>{};
+    links.forEach((ToushiShintakuHistoryModel item, int relIndex) {
+      final String key = '${item.fundName}|${item.accountKind}';
+      final int relationalId = relationalIdData[relIndex].relationalId;
+      final Map<int, int> relCountMap = countMap.putIfAbsent(key, () => <int, int>{});
+      relCountMap[relationalId] = (relCountMap[relationalId] ?? 0) + 1;
+    });
+
+    final Map<ToushiShintakuHistoryModel, ({int majorRelationalId, int majorCount})> result =
+        <ToushiShintakuHistoryModel, ({int majorRelationalId, int majorCount})>{};
+
+    links.forEach((ToushiShintakuHistoryModel item, int relIndex) {
+      final Map<int, int> relCountMap = countMap['${item.fundName}|${item.accountKind}']!;
+      if (relCountMap.length < 2) {
+        return;
+      }
+
+      final int maxCount = relCountMap.values.reduce((int a, int b) => (a > b) ? a : b);
+      final List<int> majorRelationalIdList = relCountMap.keys.where((int id) => relCountMap[id] == maxCount).toList();
+      final int relationalId = relationalIdData[relIndex].relationalId;
+
+      if (majorRelationalIdList.length >= 2 || relationalId != majorRelationalIdList.first) {
+        result[item] = (majorRelationalId: majorRelationalIdList.first, majorCount: maxCount);
+      }
+    });
+
+    return result;
+  }
+
+  /// 「check: ○」のダイアログに出す1件ずつの説明（注文日の新しい順）
+  List<String> _makeSuspiciousLinkRowList({
+    required Map<ToushiShintakuHistoryModel, ({int majorRelationalId, int majorCount})> suspiciousLinkMap,
+  }) {
+    final List<ToushiShintakuHistoryModel> itemList = suspiciousLinkMap.keys.toList()
+      ..sort((ToushiShintakuHistoryModel a, ToushiShintakuHistoryModel b) => b.orderDate.compareTo(a.orderDate));
+
+    return itemList.map((ToushiShintakuHistoryModel item) {
+      final int relationalId = relationalIdData[links[item]!].relationalId;
+      final ({int majorRelationalId, int majorCount}) major = suspiciousLinkMap[item]!;
+
+      return 'id ${item.id}　注文日 ${item.orderDate}\n'
+          '${item.fundName}\n'
+          '${item.accountKind}　${item.orderPrice.toCurrency()}円　${item.payMethod}\n'
+          '今の rel：$relationalId　→　同じファンド名・口座区分で多いのは rel ${major.majorRelationalId}（${major.majorCount}件）';
+    }).toList();
   }
 
   /// 右リストの上の「rel」「date」ボタン
@@ -1096,6 +1244,35 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
   }
 
   /// 「rel」が押されたときの右リスト（relational_id_data.dart のデータ）
+  /// rel を買うのを止めたか（最後に買った日が、基準の日の stoppedMonths か月より前か）
+  /// 基準の日：年と月を選んでいればその月の1日、年だけならその年の1月1日
+  /// 年を選んでいないとき（全期間を出しているとき）は、どの時点で見るかが決まらないので斜線を引かない
+  /// 一度も買っていない（最後に買った日が無い）ものは止めたことにしない
+  bool _isStoppedRel({required String? lastOrderDate}) {
+    if (selectedYear == null) {
+      return false;
+    }
+
+    if (lastOrderDate == null || lastOrderDate.length < 10) {
+      return false;
+    }
+
+    // final DateTime baseDate = (selectedYear != null)
+    //     ? DateTime(selectedYear!, selectedMonth ?? 1)
+    //     : DateTime.now();
+    final DateTime baseDate = DateTime(selectedYear!, selectedMonth ?? 1);
+
+    final DateTime limitDate = DateTime(baseDate.year, baseDate.month - stoppedMonths, baseDate.day);
+
+    final DateTime? lastDate = DateTime.tryParse(lastOrderDate.substring(0, 10));
+    if (lastDate == null) {
+      return false;
+    }
+
+    return lastDate.isBefore(limitDate);
+  }
+
+  ///
   Widget _rightRelationalIdList({required List<int> relIndexList, required List<ToushiShintakuHistoryModel> leftList}) {
     // 年・月を選んでいるときは、件数を、今の左リスト（その年・月の取引）の中で紐付いている数にする
     final bool yearOrMonthSelected = selectedYear != null || selectedMonth != null;
@@ -1163,6 +1340,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
             ? (countInLeftList[j] ?? 0)
             : links.values.where((int v) => v == j).length;
         final bool selected = selectedRight == j;
+
+        // 最後に買った日が、基準の日（年・月を選んでいればその期間の始まり、選んでいなければ今日）の stoppedMonths か月より前なら、買うのを止めたもの
+        final bool stopped = _isStoppedRel(lastOrderDate: lastOrderDateMap[rel.relationalId]);
 
         return Stack(
           children: <Widget>[
@@ -1241,6 +1421,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
                 ],
               ),
             ),
+            // 買うのを止めた rel のカードは、右上から左下に赤い斜線を引く（ボタンは押せるように、斜線は触っても反応しない）
+            if (stopped)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
+                    child: CustomPaint(painter: SlashPainter(color: Colors.redAccent.withValues(alpha: 0.8))),
+                  ),
+                ),
+              ),
             // rel のデータの中に、同じファンド名のものがほかにもあるときは、右上に「重複」と出す（年・月の選択に関係なく、いつも出す）
             // if (yearOrMonthSelected && count >= 2)
             if ((fundNameCountInRelList[rel.fundName] ?? 0) >= 2)
@@ -1260,6 +1450,39 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
             // 右下の目のアイコン：押すと、このカード以外の線を消す。もう一度押すと元に戻す
             // 押しやすいように、カードの右と下の端から少し離す
             // 年と月の両方を選んでいるとき（投入済みの線が出るとき）だけ出す
+            // 右下のリストのアイコン：年・月をどちらも選んでいないときだけ出す。押すと、この rel の購入履歴をダイアログで出す
+            if (selectedYear == null && selectedMonth == null)
+              Positioned(
+                right: 6,
+                bottom: 4,
+                child: CardIconButton(
+                  icon: Icons.list,
+                  // ダイアログを開いている間は黄色にして、押されているのが分かるようにする
+                  // color: Colors.white70,
+                  color: (historyRelIndex == j) ? Colors.yellowAccent : Colors.white70,
+                  onTap: () async {
+                    setState(() => historyRelIndex = j);
+
+                    await InvestDialog(
+                    context: context,
+                    widget: RelPurchaseHistoryAlert(
+                      rel: rel,
+                      // 画面で紐付けを変えたものも入るように、テーブルの relational_id ではなく今の紐付け（links）で集める
+                      itemList: links.entries
+                          .where((MapEntry<ToushiShintakuHistoryModel, int> e) => e.value == j)
+                          .map((MapEntry<ToushiShintakuHistoryModel, int> e) => e.key)
+                          .toList(),
+                      dateLinkMap: dateLinks,
+                    ),
+                    );
+
+                    // ダイアログを閉じたら、元の色に戻す
+                    if (mounted) {
+                      setState(() => historyRelIndex = null);
+                    }
+                  },
+                ),
+              ),
             if (selectedYear != null && selectedMonth != null) ...<Widget>[
               // 目の左の虫メガネのアイコン：押すと、このカードとファンド名・注文金額・支払方法の全部が同じ取引を左リストから探して、枠を黄色にする。もう一度押すと元に戻す
               Positioned(
