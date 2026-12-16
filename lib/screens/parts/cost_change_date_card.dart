@@ -13,6 +13,7 @@ class CostChangeDateCard extends StatelessWidget {
     required this.showLinkedColor,
     required this.linkedCardColor,
     required this.onTapRed,
+    required this.showDot,
   });
 
   final CostChangeDateModel costChange;
@@ -30,6 +31,10 @@ class CostChangeDateCard extends StatelessWidget {
 
   final VoidCallback onTapRed;
 
+  /// 赤丸を出すか（年と月の両方を選んでいるときだけ true。紐付けは年・月を決めてからしかしないため）
+  /// 出さないときも、丸の場所はあけておく（中身の位置と、線の端の位置を変えないため）
+  final bool showDot;
+
   ///
   @override
   Widget build(BuildContext context) {
@@ -46,13 +51,19 @@ class CostChangeDateCard extends StatelessWidget {
         children: <Widget>[
           // margin 8 + border 2 + この4 + 左右のpadding 6 + 半径10 = 30（dotInset）
           const SizedBox(width: 4),
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onTapRed,
-            child: const Padding(
-              // 指で押しやすいように、触れる範囲を丸より大きくする
-              padding: EdgeInsets.symmetric(horizontal: 6, vertical: 14),
-              child: LinkDot(color: Color(0xFFE8352B)),
+          Visibility(
+            visible: showDot,
+            maintainSize: true,
+            maintainAnimation: true,
+            maintainState: true,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onTapRed,
+              child: const Padding(
+                // 指で押しやすいように、触れる範囲を丸より大きくする
+                padding: EdgeInsets.symmetric(horizontal: 6, vertical: 14),
+                child: LinkDot(color: Color(0xFFE8352B)),
+              ),
             ),
           ),
           Expanded(

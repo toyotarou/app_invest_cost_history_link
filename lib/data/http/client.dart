@@ -17,7 +17,8 @@ final Provider<HttpClient> httpClientProvider = Provider<HttpClient>(
 const int _isolateDecodeThresholdBytes = 64 * 1024;
 
 /// データを書き込む API（失敗しても自動で再試行しない。二重登録を防ぐため）
-const Set<APIPath> _writeApiPaths = <APIPath>{};
+// const Set<APIPath> _writeApiPaths = <APIPath>{};
+const Set<APIPath> _writeApiPaths = <APIPath>{APIPath.insertInvestCostLink};
 
 /// 読み込み系 API が失敗した時の再試行回数と待ち時間（1回目の失敗後 1 秒、2回目の失敗後 2 秒待つ）
 const int _maxRetryCount = 2;

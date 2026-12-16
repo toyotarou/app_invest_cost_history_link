@@ -8,6 +8,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 // import '../controllers/_get_data/toushi_shintaku/toushi_shintaku.dart';
 import '../controllers/_get_data/toushi_shintaku_history/toushi_shintaku_history.dart';
 import '../controllers/controllers_mixin.dart';
+import '../data/http/client.dart';
+import '../data/http/path.dart';
 import '../enums/right_list_kind.dart';
 import '../extensions/extensions.dart';
 import '../main.dart';
@@ -15,9 +17,10 @@ import '../models/cost_change_date_model.dart';
 import '../models/relational_id_model.dart';
 import '../models/toushi_shintaku_history_model.dart';
 
-// 「重複」ラベルの色（getFortyEightColor）を使わなくなったので、今は使っていない
-// import '../utility/utility.dart';
-import 'components/deal_history_link_input_alert.dart';
+// 投入のあとのスナックバー（NavigationService）で使う
+import '../utility/utility.dart';
+// 投入データをダイアログに出すのはやめて、API に送るようにしたので、今は使っていない
+// import 'components/deal_history_link_input_alert.dart';
 import 'components/rel_purchase_history_alert.dart';
 import 'components/suspicious_link_alert.dart';
 import 'parts/card_icon_button.dart';
@@ -118,6 +121,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
   /// 「hide linked」ボタンで、今表示している右リスト（rel／date）で紐付け済みの取引を左リストから外しているか
   /// （年と月の両方を選んでいるときだけ効く）
   bool hideLinked = false;
+
+  /// 「投資信託紐付け投入」で API に送っている最中か（続けて押して二重に送らないため）
+  bool inserting = false;
 
   /// リストのアイコンを押して、購入履歴のダイアログを開いている rel のカード（relationalIdData の何番目か）。null は開いていない
   int? historyRelIndex;
@@ -586,7 +592,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
                   ),
                   // 押すと、API に渡すデータ（id|rel|date/...）をダイアログに出す（API はこのあと作る）
                   FilterButton(
-                    label: '投資信託紐付け投入',
+                    // 送っている間は「投入中…」にする
+                    // label: '投資信託紐付け投入',
+                    label: inserting ? '投入中…' : '投資信託紐付け投入',
                     selected: false,
                     width: double.infinity,
                     height: 40,
@@ -601,10 +609,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
                         return;
                       }
 
-                      InvestDialog(
-                        context: context,
-                        widget: DealHistoryLinkInputAlert(linkData: rowList.join('/'), count: rowList.length),
-                      );
+                      // 前は、API に渡すデータをダイアログに出していた
+                      // InvestDialog(
+                      //   context: context,
+                      //   widget: DealHistoryLinkInputAlert(linkData: rowList.join('/'), count: rowList.length),
+                      // );
+                      _insertInvestCostLink(rowList: rowList);
                     },
                   ),
                   Row(
@@ -772,16 +782,24 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
                         ],
                       ),
                     ),
-                    GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => _onTapBlue(item),
-                      child: Padding(
-                        // 指で押しやすいように、触れる範囲を丸より大きくする
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 14),
-                        child: LinkDot(
-                          color: const Color(0xFF5B9BD5),
-                          borderColor: selecting ? Colors.green : const Color(0xFF1B2A38),
-                          borderWidth: selecting ? 3 : 2,
+                    // 青丸は、年と月の両方を選んでいるときだけ出す（紐付けは年・月を決めてからしかしないため）
+                    // 出さないときも、丸の場所はあけておく（中身の位置と、線の端の位置を変えないため）
+                    Visibility(
+                      visible: selectedYear != null && selectedMonth != null,
+                      maintainSize: true,
+                      maintainAnimation: true,
+                      maintainState: true,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => _onTapBlue(item),
+                        child: Padding(
+                          // 指で押しやすいように、触れる範囲を丸より大きくする
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 14),
+                          child: LinkDot(
+                            color: const Color(0xFF5B9BD5),
+                            borderColor: selecting ? Colors.green : const Color(0xFF1B2A38),
+                            borderWidth: selecting ? 3 : 2,
+                          ),
                         ),
                       ),
                     ),
@@ -958,6 +976,56 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
     if (rightController.hasClients) {
       rightController.jumpTo(0);
     }
+  }
+
+  /// 「投資信託紐付け投入」：紐付けを API（insertInvestCostLink）に送って、テーブルの relational_id・cost_change_date を書き換える
+  /// 送ったあとは取引履歴を読み直し、紐付けをテーブルの値から作り直す（年・月の選択はそのまま）
+  Future<void> _insertInvestCostLink({required List<String> rowList}) async {
+    if (inserting) {
+      return;
+    }
+
+    setState(() => inserting = true);
+
+    try {
+      await ref.read(httpClientProvider).post(
+        path: APIPath.insertInvestCostLink,
+        body: <String, dynamic>{'data': rowList.join('/')},
+      );
+    } catch (e) {
+      if (mounted) {
+        setState(() => inserting = false);
+        error_dialog(context: context, title: '投入できませんでした。', content: e.toString());
+      }
+      return;
+    }
+
+    // 紐付けは取引データ（モデル）をキーに覚えているので、読み直すと古いキーが残ってしまう。先に全部空にする
+    // （読み直した取引履歴が届くと、initState の listenManual で、テーブルの値から紐付けを作り直す）
+    links.clear();
+    dateLinks.clear();
+    relLinkedOnScreen.clear();
+    dateLinkedOnScreen.clear();
+    leftEyeSet.clear();
+    plusSet.clear();
+    searchRelIndexSet.clear();
+    focusedRelIndex = null;
+    selectedRight = null;
+
+    await toushiShintakuHistoryNotifier.getAllToushiShintakuHistoryData();
+
+    // 読み直しに失敗したとき（取引履歴が変わらなかったとき）も、今の取引履歴から紐付けを戻しておく
+    _setLinksFromTable(list: ref.read(toushiShintakuHistoryProvider).toushiShintakuHistoryList);
+
+    if (!mounted) {
+      return;
+    }
+
+    setState(() => inserting = false);
+
+    NavigationService.scaffoldMessengerKey.currentState?.showSnackBar(
+      SnackBar(content: Text('${rowList.length}件を投入しました')),
+    );
   }
 
   /// 「投資信託紐付け投入」で API に渡すデータを、左リストから作る（1件が「id|rel|date」）
@@ -1277,6 +1345,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
           showLinkedColor: selectedYear != null && selectedMonth != null,
           linkedCardColor: linkedCardColor,
           onTapRed: () => _onTapRed(j),
+          showDot: selectedYear != null && selectedMonth != null,
         );
       },
     );
@@ -1417,13 +1486,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
                 children: <Widget>[
                   // margin 8 + border 2 + この4 + 左右のpadding 6 + 半径10 = 30（dotInset）
                   const SizedBox(width: 4),
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => _onTapRed(j),
-                    child: const Padding(
-                      // 指で押しやすいように、触れる範囲を丸より大きくする
-                      padding: EdgeInsets.symmetric(horizontal: 6, vertical: 14),
-                      child: LinkDot(color: Color(0xFFE8352B)),
+                  // 赤丸は、年と月の両方を選んでいるときだけ出す（紐付けは年・月を決めてからしかしないため）
+                  // 出さないときも、丸の場所はあけておく（中身の位置と、線の端の位置を変えないため）
+                  Visibility(
+                    visible: selectedYear != null && selectedMonth != null,
+                    maintainSize: true,
+                    maintainAnimation: true,
+                    maintainState: true,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => _onTapRed(j),
+                      child: const Padding(
+                        // 指で押しやすいように、触れる範囲を丸より大きくする
+                        padding: EdgeInsets.symmetric(horizontal: 6, vertical: 14),
+                        child: LinkDot(color: Color(0xFFE8352B)),
+                      ),
                     ),
                   ),
                   Expanded(
