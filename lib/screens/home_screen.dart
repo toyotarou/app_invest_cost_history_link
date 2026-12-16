@@ -19,6 +19,7 @@ import '../models/toushi_shintaku_history_model.dart';
 
 // 投入のあとのスナックバー（NavigationService）で使う
 import '../utility/utility.dart';
+
 // 投入データをダイアログに出すのはやめて、API に送るようにしたので、今は使っていない
 // import 'components/deal_history_link_input_alert.dart';
 import 'components/rel_purchase_history_alert.dart';
@@ -169,37 +170,118 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
     }, fireImmediately: true);
   }
 
-  /// 取引履歴から rel 側のリストのデータを作る
-  /// relational_id ごとに、注文日が一番新しい取引（同じ日なら id の大きい方）のファンド名・口座区分・注文金額・支払方法を使う
-  /// relational_id が無い（0）取引と、777・999 は入れない
+  // 前の作り方：relational_id ごとに1枚（同じ rel の中に、金額・支払方法の違う積み立て方がいくつかあることに対応できなかった）
+  // /// 取引履歴から rel 側のリストのデータを作る
+  // /// relational_id ごとに、注文日が一番新しい取引（同じ日なら id の大きい方）のファンド名・口座区分・注文金額・支払方法を使う
+  // /// relational_id が無い（0）取引と、777・999 は入れない
+  // List<RelationalIdModel> _makeRelationalIdData({required List<ToushiShintakuHistoryModel> list}) {
+  //   final Map<int, ToushiShintakuHistoryModel> latestMap = <int, ToushiShintakuHistoryModel>{};
+
+  //   for (final ToushiShintakuHistoryModel item in list) {
+  //     if (item.relationalId == 0 || item.relationalId == 777 || item.relationalId == 999) {
+  //       continue;
+  //     }
+
+  //     final ToushiShintakuHistoryModel? latest = latestMap[item.relationalId];
+  //     if (latest == null ||
+  //         item.orderDate.compareTo(latest.orderDate) > 0 ||
+  //         (item.orderDate == latest.orderDate && item.id > latest.id)) {
+  //       latestMap[item.relationalId] = item;
+  //     }
+  //   }
+
+  //   final List<int> relationalIdList = latestMap.keys.toList()..sort();
+
+  //   return relationalIdList.map((int relationalId) {
+  //     final ToushiShintakuHistoryModel item = latestMap[relationalId]!;
+  //     return RelationalIdModel(
+  //       fundName: item.fundName,
+  //       accountKind: item.accountKind,
+  //       orderPrice: item.orderPrice,
+  //       payMethod: item.payMethod,
+  //       relationalId: relationalId,
+  //     );
+  //   }).toList();
+  // }
+
+  /// 取引履歴から rel 側のリストのデータ（右リストのカード）を作る
+  /// 積み立て方（relational_id × 注文金額 × 支払方法）ごとに1枚にする（例：110 はクレジットカード 10,000円 と 証券口座 20,000円 の2枚）
+  /// 支払方法の「楽天キャッシュ」と「楽天ペイ残高」は同じとみなす。カードに出す支払方法は、いちばん新しい取引のもの
+  /// relational_id が無い（0）取引、777・999、cost_change_date が 777 の取引（2021年の分）は入れない
   List<RelationalIdModel> _makeRelationalIdData({required List<ToushiShintakuHistoryModel> list}) {
-    final Map<int, ToushiShintakuHistoryModel> latestMap = <int, ToushiShintakuHistoryModel>{};
+    final Map<String, ToushiShintakuHistoryModel> latestMap = <String, ToushiShintakuHistoryModel>{};
 
     for (final ToushiShintakuHistoryModel item in list) {
       if (item.relationalId == 0 || item.relationalId == 777 || item.relationalId == 999) {
         continue;
       }
 
-      final ToushiShintakuHistoryModel? latest = latestMap[item.relationalId];
+      if (item.costChangeDate == '777') {
+        continue;
+      }
+
+      final String key = _cardKey(
+        relationalId: item.relationalId,
+        orderPrice: item.orderPrice,
+        payMethod: item.payMethod,
+      );
+
+      final ToushiShintakuHistoryModel? latest = latestMap[key];
       if (latest == null ||
           item.orderDate.compareTo(latest.orderDate) > 0 ||
           (item.orderDate == latest.orderDate && item.id > latest.id)) {
-        latestMap[item.relationalId] = item;
+        latestMap[key] = item;
       }
     }
 
-    final List<int> relationalIdList = latestMap.keys.toList()..sort();
+    // relational_id の小さい順、同じ relational_id の中は注文金額の小さい順
+    final List<ToushiShintakuHistoryModel> latestList = latestMap.values.toList()
+      ..sort((ToushiShintakuHistoryModel a, ToushiShintakuHistoryModel b) {
+        final int compare = a.relationalId.compareTo(b.relationalId);
+        if (compare != 0) {
+          return compare;
+        }
 
-    return relationalIdList.map((int relationalId) {
-      final ToushiShintakuHistoryModel item = latestMap[relationalId]!;
+        final int comparePrice = a.orderPrice.compareTo(b.orderPrice);
+        return (comparePrice != 0) ? comparePrice : a.payMethod.compareTo(b.payMethod);
+      });
+
+    return latestList.map((ToushiShintakuHistoryModel item) {
       return RelationalIdModel(
         fundName: item.fundName,
         accountKind: item.accountKind,
         orderPrice: item.orderPrice,
         payMethod: item.payMethod,
-        relationalId: relationalId,
+        relationalId: item.relationalId,
       );
     }).toList();
+  }
+
+  /// 右リストのカードを見分ける文字列（relational_id × 注文金額 × 支払方法。楽天キャッシュは楽天ペイ残高にそろえる）
+  String _cardKey({required int relationalId, required int orderPrice, required String payMethod}) {
+    final String normalizedPayMethod = (payMethod == '楽天キャッシュ') ? '楽天ペイ残高' : payMethod;
+
+    return '$relationalId|$orderPrice|$normalizedPayMethod';
+  }
+
+  /// 右リストのカードのキー
+  String _relCardKey(RelationalIdModel rel) {
+    return _cardKey(relationalId: rel.relationalId, orderPrice: rel.orderPrice, payMethod: rel.payMethod);
+  }
+
+  /// 取引が、この右リストのカードの積み立て方か
+  /// relational_id が入っている取引は relational_id・注文金額・支払方法で、
+  /// まだ入っていない取引は ファンド名・口座区分・注文金額・支払方法で見る
+  bool _isCardItem({required ToushiShintakuHistoryModel item, required RelationalIdModel rel}) {
+    if (item.orderPrice != rel.orderPrice || !_isSamePayMethod(item.payMethod, rel.payMethod)) {
+      return false;
+    }
+
+    if (item.relationalId == rel.relationalId) {
+      return true;
+    }
+
+    return item.relationalId == 0 && item.fundName == rel.fundName && item.accountKind == rel.accountKind;
   }
 
   /// 支払方法が同じか（「楽天キャッシュ」と「楽天ペイ残高」は、楽天側の都合で名前が変わっただけなので同じとみなす）
@@ -213,11 +295,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
   /// （画面で紐付けを変えたものは上書きしない）
   void _setLinksFromTable({required List<ToushiShintakuHistoryModel> list}) {
     for (final ToushiShintakuHistoryModel item in list) {
-      // rel：relational_id が rel のデータ（relational_id_data.dart）にあるときだけ
+      // rel：relational_id・注文金額・支払方法が同じカードがあるときだけ
       if (item.relationalId != 0) {
-        final int relIndex = relationalIdData.indexWhere(
-          (RelationalIdModel rel) => rel.relationalId == item.relationalId,
+        // final int relIndex = relationalIdData.indexWhere(
+        //   (RelationalIdModel rel) => rel.relationalId == item.relationalId,
+        // );
+        final String key = _cardKey(
+          relationalId: item.relationalId,
+          orderPrice: item.orderPrice,
+          payMethod: item.payMethod,
         );
+        final int relIndex = relationalIdData.indexWhere((RelationalIdModel rel) => _relCardKey(rel) == key);
 
         if (relIndex >= 0) {
           links.putIfAbsent(item, () => relIndex);
@@ -988,10 +1076,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
     setState(() => inserting = true);
 
     try {
-      await ref.read(httpClientProvider).post(
-        path: APIPath.insertInvestCostLink,
-        body: <String, dynamic>{'data': rowList.join('/')},
-      );
+      await ref
+          .read(httpClientProvider)
+          .post(path: APIPath.insertInvestCostLink, body: <String, dynamic>{'data': rowList.join('/')});
     } catch (e) {
       if (mounted) {
         setState(() => inserting = false);
@@ -1240,8 +1327,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
       periodEnd = selectedYear.toString();
     }
 
-    // relational_id ごとの、前回買った日（買うのを止めた rel を出さないために使う）
-    final Map<int, String> lastOrderDateMap = _makeLastOrderDateMap();
+    // カードごとの、前回買った日（買うのを止めた積み立て方を出さないために使う）
+    final Map<String, String> lastOrderDateMap = _makeLastOrderDateMap();
 
     for (int j = 0; j < relationalIdData.length; j++) {
       final RelationalIdModel rel = relationalIdData[j];
@@ -1254,15 +1341,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
 
       // 年を選んでいるときは、買うのを止めた rel（前は斜線を引いていたカード）は出さない
       // ただし、その期間にまた買っているもの（例：114 は 2024-07 のあと 2026-01 から買い始めた）は出す
-      if (_isStoppedRel(lastOrderDate: lastOrderDateMap[rel.relationalId]) && !_isBoughtInPeriod(rel: rel)) {
+      if (_isStoppedRel(lastOrderDate: lastOrderDateMap[_relCardKey(rel)]) && !_isBoughtInPeriod(rel: rel)) {
         continue;
       }
 
       // 期間の終わりまでに、この銘柄を一度でも買っているか
       final bool boughtBefore = toushiShintakuHistoryState.toushiShintakuHistoryList.any(
         (ToushiShintakuHistoryModel item) =>
-            (item.relationalId == rel.relationalId ||
-                (item.relationalId == 0 && item.fundName == rel.fundName && item.accountKind == rel.accountKind)) &&
+            _isCardItem(item: item, rel: rel) &&
             item.orderDate.length >= periodEnd.length &&
             item.orderDate.substring(0, periodEnd.length).compareTo(periodEnd) <= 0,
       );
@@ -1380,8 +1466,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
     return lastDate.isBefore(limitDate);
   }
 
-  /// 選んでいる期間（年と月なら その月、年だけなら その年）に、この rel を買っているか
-  /// relational_id がまだ入っていない取引は、ファンド名と口座区分が同じなら買ったとみなす
+  /// 選んでいる期間（年と月なら その月、年だけなら その年）に、このカードの積み立て方で買っているか
+  /// relational_id がまだ入っていない取引は、ファンド名・口座区分・注文金額・支払方法が同じなら買ったとみなす
   bool _isBoughtInPeriod({required RelationalIdModel rel}) {
     if (selectedYear == null) {
       return false;
@@ -1392,16 +1478,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
         : selectedYear.toString();
 
     return toushiShintakuHistoryState.toushiShintakuHistoryList.any(
-      (ToushiShintakuHistoryModel item) =>
-          (item.relationalId == rel.relationalId ||
-              (item.relationalId == 0 && item.fundName == rel.fundName && item.accountKind == rel.accountKind)) &&
-          item.orderDate.startsWith(period),
+      (ToushiShintakuHistoryModel item) => _isCardItem(item: item, rel: rel) && item.orderDate.startsWith(period),
     );
   }
 
-  /// relational_id ごとの、いちばん新しい注文日（テーブルの relational_id で数える）
+  /// カード（relational_id × 注文金額 × 支払方法）ごとの、いちばん新しい注文日（テーブルの relational_id で数える）
   /// 年・月を選んでいるときは、その期間より前の取引の中で、いちばん新しい注文日（＝前回買った日）にする
-  Map<int, String> _makeLastOrderDateMap() {
+  Map<String, String> _makeLastOrderDateMap() {
     String periodStart = '';
     if (selectedYear != null && selectedMonth != null) {
       periodStart = '$selectedYear-${selectedMonth.toString().padLeft(2, '0')}';
@@ -1409,7 +1492,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
       periodStart = selectedYear.toString();
     }
 
-    final Map<int, String> lastOrderDateMap = <int, String>{};
+    final Map<String, String> lastOrderDateMap = <String, String>{};
     for (final ToushiShintakuHistoryModel item in toushiShintakuHistoryState.toushiShintakuHistoryList) {
       if (item.relationalId == 0) {
         continue;
@@ -1420,9 +1503,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
         continue;
       }
 
-      final String? lastDate = lastOrderDateMap[item.relationalId];
+      final String key = _cardKey(
+        relationalId: item.relationalId,
+        orderPrice: item.orderPrice,
+        payMethod: item.payMethod,
+      );
+
+      final String? lastDate = lastOrderDateMap[key];
       if (lastDate == null || item.orderDate.compareTo(lastDate) > 0) {
-        lastOrderDateMap[item.relationalId] = item.orderDate;
+        lastOrderDateMap[key] = item.orderDate;
       }
     }
 
@@ -1442,7 +1531,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
     }
 
     // relational_id ごとの、いちばん新しい注文日（右リストに出すものを決めるときにも使うので、別の関数にした）
-    final Map<int, String> lastOrderDateMap = _makeLastOrderDateMap();
+    final Map<String, String> lastOrderDateMap = _makeLastOrderDateMap();
 
     return ListView.builder(
       controller: rightController,
@@ -1512,7 +1601,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
                         Text(rel.relationalId.toString(), style: const TextStyle(fontSize: 11)),
                         // この relational_id のいちばん新しい注文日（年・月を選んでいるときは、その期間より前の最後の注文日）
                         Text(
-                          '最終：${lastOrderDateMap[rel.relationalId] ?? 'なし'}',
+                          '最終：${lastOrderDateMap[_relCardKey(rel)] ?? 'なし'}',
                           style: const TextStyle(fontSize: 10, color: Colors.grey),
                         ),
                         // ファンド名（いちばん大事なので、relational_id のすぐ下に太字で出す）
