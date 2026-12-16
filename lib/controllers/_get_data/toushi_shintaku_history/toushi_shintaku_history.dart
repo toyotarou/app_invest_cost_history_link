@@ -73,6 +73,13 @@ class ToushiShintakuHistory extends Notifier<ToushiShintakuHistoryState> {
           continue;
         }
 
+        // スポット購入（一度きりの買い付け）と償還（ファンドが終わって戻ってきたお金）も、
+        // この app（毎月の定期購入の紐付け）では完全に無視する
+        // if (val.dealKind == 'スポット購入') {
+        if (val.dealKind == 'スポット購入' || val.dealKind == '償還') {
+          continue;
+        }
+
         list.add(val);
 
         (map['${val.relationalId}'] ??= <ToushiShintakuHistoryModel>[]).add(val);
