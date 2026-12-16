@@ -14,10 +14,13 @@ import '../models/cost_change_date_model.dart';
 import '../models/relational_id_model.dart';
 import '../models/toushi_shintaku_history_model.dart';
 import '../utility/utility.dart';
+import 'components/deal_history_link_input_alert.dart';
 import 'parts/card_icon_button.dart';
 import 'parts/cost_change_date_card.dart';
 import 'parts/duplicate_label_button.dart';
+import 'parts/error_dialog.dart';
 import 'parts/filter_button.dart';
+import 'parts/invest_dialog.dart';
 import 'parts/link_dot.dart';
 import 'parts/link_painter.dart';
 import 'parts/link_text.dart';
@@ -523,7 +526,27 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
                       ],
                     ),
                   ),
-                  FilterButton(label: '投資信託紐付け投入', selected: false, width: double.infinity, height: 40, onTap: () {}),
+                  // 押すと、API に渡すデータ（id|rel|date/...）をダイアログに出す（API はこのあと作る）
+                  FilterButton(
+                    label: '投資信託紐付け投入',
+                    selected: false,
+                    width: double.infinity,
+                    height: 40,
+                    onTap: () {
+                      final List<String> rowList = _makeLinkInputRowList(list: leftList);
+
+                      // rel と date の両方が入っている取引が1件もないときは、エラーダイアログを出す
+                      if (rowList.isEmpty) {
+                        error_dialog(context: context, title: '投入できません。', content: '投入データがありません');
+                        return;
+                      }
+
+                      InvestDialog(
+                        context: context,
+                        widget: DealHistoryLinkInputAlert(linkData: rowList.join('/'), count: rowList.length),
+                      );
+                    },
+                  ),
                   Row(
                     children: <Widget>[
                       // 左のカードの「＋」で選んだ取引があるときは、ボタンの下の段の左側に、その受渡金額を足した額を出す
@@ -867,6 +890,25 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
     if (rightController.hasClients) {
       rightController.jumpTo(0);
     }
+  }
+
+  /// 「投資信託紐付け投入」で API に渡すデータを、左リストから作る（1件が「id|rel|date」）
+  /// rel（relational_id）と date（cost_change_date）の両方が入っている取引だけにする
+  List<String> _makeLinkInputRowList({required List<ToushiShintakuHistoryModel> list}) {
+    final List<String> rowList = <String>[];
+
+    for (final ToushiShintakuHistoryModel item in list) {
+      final int? relIndex = links[item];
+      final String? date = dateLinks[item];
+
+      if (relIndex == null || date == null) {
+        continue;
+      }
+
+      rowList.add('${item.id}|${relationalIdData[relIndex].relationalId}|$date');
+    }
+
+    return rowList;
   }
 
   /// 左リストの上の「yellow: ○/○」（年と月の両方を選んでいるときだけ、背景がうすい黄色のカードの数／左リストの全部の数）
