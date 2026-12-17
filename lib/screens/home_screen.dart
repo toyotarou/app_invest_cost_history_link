@@ -16,6 +16,7 @@ import '../main.dart';
 import '../models/cost_change_date_model.dart';
 import '../models/relational_id_model.dart';
 import '../models/toushi_shintaku_history_model.dart';
+import '../models/toushi_shintaku_model.dart';
 
 // 投入のあとのスナックバー（NavigationService）で使う
 import '../utility/utility.dart';
@@ -255,6 +256,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
         relationalId: item.relationalId,
       );
     }).toList();
+  }
+
+  /// 保有データ（t_toushi_shintaku_datas）全体の、いちばん古い日（yyyy-MM-dd）
+  String _holdingRecordStartDate() {
+    String startDate = '';
+    for (final ToushiShintakuModel model in toushiShintakuState.toushiShintakuList) {
+      final String date = '${model.year}-${model.month.padLeft(2, '0')}-${model.day.padLeft(2, '0')}';
+      if (startDate == '' || date.compareTo(startDate) < 0) {
+        startDate = date;
+      }
+    }
+
+    return startDate;
   }
 
   /// 右リストのカードを見分ける文字列（relational_id × 注文金額 × 支払方法。楽天キャッシュは楽天ペイ残高にそろえる）
@@ -1667,6 +1681,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with ControllersMixin<H
                             .map((MapEntry<ToushiShintakuHistoryModel, int> e) => e.key)
                             .toList(),
                         dateLinkMap: dateLinks,
+                        // この rel の保有データと、保有データ全体のいちばん古い日（開始日・終了日・それ以前を出すため）
+                        holdingList:
+                            toushiShintakuState.toushiShintakuRelationalMap[rel.relationalId] ??
+                            <ToushiShintakuModel>[],
+                        recordStartDate: _holdingRecordStartDate(),
+                        hasSpotPurchase: toushiShintakuHistoryState.spotRelationalIdSet.contains(rel.relationalId),
+                        spotItemList: toushiShintakuHistoryState.spotItemMap[rel.relationalId] ??
+                            <ToushiShintakuHistoryModel>[],
+                        monthlyItemList: toushiShintakuHistoryState.toushiShintakuHistoryList
+                            .where((ToushiShintakuHistoryModel item) => item.relationalId == rel.relationalId)
+                            .toList(),
                       ),
                     );
 

@@ -3,13 +3,25 @@ import 'package:flutter/material.dart';
 import '../../extensions/extensions.dart';
 import '../../models/relational_id_model.dart';
 import '../../models/toushi_shintaku_history_model.dart';
+import '../../models/toushi_shintaku_model.dart';
 import '../parts/invest_dialog.dart';
 import 'rel_suuryou_line_chart_alert.dart';
 
 /// rel のカードのリストアイコンを押したときのダイアログの中身
 /// その rel に紐付いている取引のうち、押したカードと注文金額・支払方法が同じもの（購入履歴）を、注文日の古い順に年ごとに区切って出す
 class RelPurchaseHistoryAlert extends StatelessWidget {
-  const RelPurchaseHistoryAlert({super.key, required this.rel, required this.itemList, required this.dateLinkMap});
+  // const RelPurchaseHistoryAlert({super.key, required this.rel, required this.itemList, required this.dateLinkMap});
+  const RelPurchaseHistoryAlert({
+    super.key,
+    required this.rel,
+    required this.itemList,
+    required this.dateLinkMap,
+    required this.holdingList,
+    required this.recordStartDate,
+    required this.hasSpotPurchase,
+    required this.spotItemList,
+    required this.monthlyItemList,
+  });
 
   /// 押した rel のカードのデータ
   final RelationalIdModel rel;
@@ -19,6 +31,23 @@ class RelPurchaseHistoryAlert extends StatelessWidget {
 
   /// 取引 → 「date」で紐付いている日付
   final Map<ToushiShintakuHistoryModel, String> dateLinkMap;
+
+  /// この rel の保有データ（t_toushi_shintaku_datas。日ごとの取得総額・評価額）
+  /// 保有データは rel ごと（支払方法・金額で分かれていない）なので、同じ rel のカードはどれも同じ中身になる
+  final List<ToushiShintakuModel> holdingList;
+
+  /// 保有データ全体の、いちばん古い日（記録を始めた日。2022-01-01 のはず）
+  /// この rel の保有データがこの日から始まっていれば、2022年より前から買っていたことになる
+  final String recordStartDate;
+
+  /// この rel にスポット購入があるか（保有データの取得総額・評価額には、スポット購入の分も入っている）
+  final bool hasSpotPurchase;
+
+  /// この rel のスポット購入の取引（成績からスポット購入の口数・金額を抜くために使う）
+  final List<ToushiShintakuHistoryModel> spotItemList;
+
+  /// この rel の積立（積立購入・再投資）の取引全部（カードの支払方法・金額で分けない。件数と1回目の日を出すために使う）
+  final List<ToushiShintakuHistoryModel> monthlyItemList;
 
   /// 金額の文字色（左右のカードと同じピンク）
   static const Color amountColor = Color(0xFFFBB6CE);
@@ -175,6 +204,8 @@ class RelPurchaseHistoryAlert extends StatelessWidget {
                           ),
                         ],
                       ),
+                      // 保有データの開始日と終了日（日付・評価額）、2022年より前から買っていたときは「それ以前」
+                      ..._holdingRowList(),
                       // 合計金額はいらなくなった
                       // Align(
                       //   alignment: Alignment.centerRight,
@@ -210,6 +241,260 @@ class RelPurchaseHistoryAlert extends StatelessWidget {
       ),
     );
   }
+
+  /// 保有データの「開始」「終了」「それ以前」の行（表示のしかたは、あとで変える予定）
+  List<Widget> _holdingRowList() {
+    if (holdingList.isEmpty) {
+      return <Widget>[];
+    }
+
+    // 日付（yyyy-MM-dd）の古い順に並べる
+    final List<ToushiShintakuModel> sortedHoldingList = <ToushiShintakuModel>[...holdingList]
+      ..sort((ToushiShintakuModel a, ToushiShintakuModel b) => _holdingDate(a).compareTo(_holdingDate(b)));
+
+    final ToushiShintakuModel first = sortedHoldingList.first;
+    final ToushiShintakuModel last = sortedHoldingList.last;
+
+    // 開始日・終了日の行を出さなくなったので、今は使っていない
+    // const TextStyle labelStyle = TextStyle(fontSize: 12, color: Colors.grey);
+
+    final List<Widget> rowList = <Widget>[
+      const SizedBox(height: 8),
+      // Text('開始：${_holdingDate(first)}　評価額 ${_yen(first.jikaHyoukagaku)}', style: labelStyle),
+      // Text('終了：${_holdingDate(last)}　評価額 ${_yen(last.jikaHyoukagaku)}', style: labelStyle),
+      // 見出しは付けず、「日付　取得総額　評価額」を列をそろえて並べる（上が開始日、下が終了日）
+      // Text(
+      //   '開始：${_holdingDate(first)}　取得総額 ${_yen(first.shutokuSougaku)}　評価額 ${_yen(first.jikaHyoukagaku)}',
+      //   style: labelStyle,
+      // ),
+      // Text(
+      //   '終了：${_holdingDate(last)}　取得総額 ${_yen(last.shutokuSougaku)}　評価額 ${_yen(last.jikaHyoukagaku)}',
+      //   style: labelStyle,
+      // ),
+      // 開始日・終了日の行は、下の「期間・積立の件数と口数・払った額 → 今の評価額」にまとめた
+      // （開始日の行が、スポット購入の日になってしまうことがあり、分かりにくかった）
+      // _holdingRow(model: first, style: labelStyle),
+      // _holdingRow(model: last, style: labelStyle),
+    ];
+
+    // 「それ以前」の行はいらなくなった
+    // // 保有データが記録の始まりの日からあるときは、2022年より前から買っていた
+    // // その日の取得総額が、2022年より前に買った分になる
+    // if (_holdingDate(first) == recordStartDate) {
+    //   // 開始・終了の行と同じ列の並びで、日付の代わりに「それ以前」と出す（オレンジ）
+    //   // rowList.add(
+    //   //   Text(
+    //   //     'それ以前：取得総額 ${_yen(first.shutokuSougaku)}　評価額 ${_yen(first.jikaHyoukagaku)}（${_holdingDate(first)} 時点）',
+    //   //     style: const TextStyle(fontSize: 12, color: Colors.orangeAccent),
+    //   //   ),
+    //   // );
+    //   rowList.add(
+    //     _holdingRow(
+    //       model: first,
+    //       style: const TextStyle(fontSize: 12, color: Colors.orangeAccent),
+    //       dateLabel: 'それ以前',
+    //     ),
+    //   );
+    // }
+
+    // 前の計算：開始日の値を引くやり方（スポット購入の分と、2022年より前の分の値上がりが混ざっていた）
+    // // 開始から終了までに増えた評価額 ÷ 増えた取得総額（＝その間に入れたお金が、いくらになったか）
+    // // 例：(403,910 - 47,602) / (363,354 - 50,208) = 1.1378　→　113.78%
+    // // 引く「開始」の値は、記録を始めた日（2022-01-01）より前から持っていたときだけ、開始日の値を使う
+    // // 記録の途中で買い始めたときは、開始日の値は「1回目に買った分」なので、引くと1回目が抜けてしまう。そのときは 0 から数える
+    // // final int? startCost = _number(first.shutokuSougaku);
+    // // final int? startValue = _number(first.jikaHyoukagaku);
+    // final bool heldBeforeRecord = _holdingDate(first) == recordStartDate;
+    // final int? startCost = heldBeforeRecord ? _number(first.shutokuSougaku) : 0;
+    // final int? endCost = _number(last.shutokuSougaku);
+    // final int? startValue = heldBeforeRecord ? _number(first.jikaHyoukagaku) : 0;
+    // final int? endValue = _number(last.jikaHyoukagaku);
+
+    // if (startCost != null && endCost != null && startValue != null && endValue != null && endCost != startCost) {
+    //   final double ratio = (endValue - startValue) / (endCost - startCost);
+
+    //   rowList.add(const SizedBox(height: 4));
+    //   rowList.add(
+    //     Text(
+    //       '(${endValue.toCurrency()} - ${startValue.toCurrency()}) / (${endCost.toCurrency()} - ${startCost.toCurrency()}) = ${ratio.toStringAsFixed(4)}',
+    //       style: const TextStyle(fontSize: 11, color: Colors.orangeAccent),
+    //     ),
+    //   );
+    //   rowList.add(
+    //     Align(
+    //       alignment: Alignment.centerRight,
+    //       child: Text(
+    //         '${(ratio * 100).toStringAsFixed(2)}%',
+    //         style: const TextStyle(fontSize: 14, color: Colors.orangeAccent, fontWeight: FontWeight.bold),
+    //       ),
+    //     ),
+    //   );
+
+    //   // パーセントの下に、増えた評価額 - 増えた取得総額（＝儲け／損失の金額）を出す
+    //   final int profit = (endValue - startValue) - (endCost - startCost);
+    //   rowList.add(
+    //     Align(
+    //       alignment: Alignment.centerRight,
+    //       child: Text(
+    //         '（${profit.abs().toCurrency()}円 ${(profit >= 0) ? '儲け' : '損失'}）',
+    //         style: TextStyle(fontSize: 12, color: (profit >= 0) ? Colors.orangeAccent : Colors.redAccent),
+    //       ),
+    //     ),
+    //   );
+
+    //   // スポット購入があるときは、その下に水色で「スポット購入あり」と出す（上の成績にはスポット購入の分も入っているため）
+    //   if (hasSpotPurchase) {
+    //     rowList.add(
+    //       const Align(
+    //         alignment: Alignment.centerRight,
+    //         child: Text('スポット購入あり', style: TextStyle(fontSize: 12, color: Colors.lightBlueAccent)),
+    //       ),
+    //     );
+    //   }
+    // }
+
+    // 毎月の積立だけの成績（スポット購入の分と、記録を始める前（2022年より前）から持っていた分を、口数で抜く）
+    //   積立の取得総額 ＝ 終了日の取得総額 － スポット購入で払った金額 －（2022年より前の分の取得総額）
+    //   積立の口数　　 ＝ 終了日の保有口数 － スポット購入で買った口数 －（2022年より前の分の口数）
+    //   積立の評価額　 ＝ 終了日の評価額 × 積立の口数 ÷ 終了日の保有口数（同じファンドなので、1口の値段は同じ）
+    //   倍率 ＝ 積立の評価額 ÷ 積立の取得総額
+    final bool heldBeforeRecord = _holdingDate(first) == recordStartDate;
+
+    final int? endCost = _number(last.shutokuSougaku);
+    final int? endValue = _number(last.jikaHyoukagaku);
+    final int endUnits = last.hoyuuSuuryou;
+
+    // 記録を始める前から持っていた分（記録を始めた日の取得総額・口数）
+    final int preCost = heldBeforeRecord ? (_number(first.shutokuSougaku) ?? 0) : 0;
+    final int preUnits = heldBeforeRecord ? first.hoyuuSuuryou : 0;
+
+    // スポット購入の分（終了日までに反映されたもの）
+    int spotCost = 0;
+    int spotUnits = 0;
+    for (final ToushiShintakuHistoryModel spot in spotItemList) {
+      if (spot.costChangeDate == '' || spot.costChangeDate.compareTo(_holdingDate(last)) <= 0) {
+        spotCost += spot.payPrice;
+        spotUnits += spot.suuryou;
+      }
+    }
+
+    if (endCost != null && endValue != null && endUnits > 0) {
+      final int monthlyCost = endCost - spotCost - preCost;
+      final int monthlyUnits = endUnits - spotUnits - preUnits;
+
+      if (monthlyCost > 0 && monthlyUnits > 0) {
+        final int monthlyValue = (endValue * monthlyUnits / endUnits).round();
+        final double ratio = monthlyValue / monthlyCost;
+
+        // 前の見せ方：「評価額 × 口数 / 口数 = 積立の評価額」「積立の評価額 / 積立の取得総額 = 倍率」の式（分かりにくかった）
+        // rowList.add(const SizedBox(height: 4));
+
+        // const TextStyle formulaStyle = TextStyle(fontSize: 11, color: Colors.orangeAccent);
+
+        // // スポット購入か、2022年より前の分があるときは、まず積立の分の評価額の式を出す
+        // if (spotUnits > 0 || preUnits > 0) {
+        //   rowList.add(
+        //     Text(
+        //       '${endValue.toCurrency()} × ${monthlyUnits.toCurrency()}口 / ${endUnits.toCurrency()}口 = ${monthlyValue.toCurrency()}',
+        //       style: formulaStyle,
+        //     ),
+        //   );
+        // }
+
+        // rowList.add(
+        //   Text('${monthlyValue.toCurrency()} / ${monthlyCost.toCurrency()} = ${ratio.toStringAsFixed(4)}', style: formulaStyle),
+        // );
+        // 素直な見せ方：期間、積立の件数と口数、払った額 → 今の評価額
+        // （今の評価額 ＝ 積立で買った口数 × 今の基準価額 ÷ 10,000。一覧の各行の式と同じ考え方）
+        const TextStyle summaryStyle = TextStyle(fontSize: 12, color: Colors.orangeAccent);
+
+        // 積立の1回目の注文日（2022年より前から持っていた rel は、記録の中の1回目）
+        String firstMonthlyDate = '';
+        for (final ToushiShintakuHistoryModel item in monthlyItemList) {
+          if (firstMonthlyDate == '' || item.orderDate.compareTo(firstMonthlyDate) < 0) {
+            firstMonthlyDate = item.orderDate;
+          }
+        }
+
+        rowList.add(
+          Text('${(firstMonthlyDate == '') ? '-' : firstMonthlyDate} 〜 ${_holdingDate(last)}', style: summaryStyle),
+        );
+        // 「払った額 → 今の評価額」を先に、口数をその下に出す（件数は上の段に出ているので出さない）
+        // rowList.add(Text('積立 ${monthlyItemList.length}件　${monthlyUnits.toCurrency()}口', style: summaryStyle));
+        rowList.add(Text('${monthlyCost.toCurrency()}円　→　${monthlyValue.toCurrency()}円', style: summaryStyle));
+        rowList.add(Text('${monthlyUnits.toCurrency()}口', style: summaryStyle));
+        rowList.add(
+          Align(
+            alignment: Alignment.centerRight,
+            child: Text(
+              '${(ratio * 100).toStringAsFixed(2)}%',
+              style: const TextStyle(fontSize: 14, color: Colors.orangeAccent, fontWeight: FontWeight.bold),
+            ),
+          ),
+        );
+
+        // パーセントの下に、積立の評価額 - 積立の取得総額（＝儲け／損失の金額）を出す
+        final int profit = monthlyValue - monthlyCost;
+        rowList.add(
+          Align(
+            alignment: Alignment.centerRight,
+            child: Text(
+              '（${profit.abs().toCurrency()}円 ${(profit >= 0) ? '儲け' : '損失'}）',
+              style: TextStyle(fontSize: 12, color: (profit >= 0) ? Colors.orangeAccent : Colors.redAccent),
+            ),
+          ),
+        );
+
+        // 成績からスポット購入の分を抜いたので、「スポット購入あり」の表示はいらなくなった
+        // if (hasSpotPurchase) {
+        //   rowList.add(
+        //     const Align(
+        //       alignment: Alignment.centerRight,
+        //       // child: Text('スポット購入あり', style: TextStyle(fontSize: 12, color: Colors.lightBlueAccent)),
+        //       child: Text('スポット購入あり（除いて計算）', style: TextStyle(fontSize: 12, color: Colors.lightBlueAccent)),
+        //     ),
+        //   );
+        // }
+      }
+    }
+
+    return rowList;
+  }
+
+  // 開始日・終了日の行を出さなくなったので、今は使っていない
+  // /// 保有データ1日分の行（日付・取得総額・評価額。金額は右寄せで列をそろえる）
+  // /// dateLabel を渡したときは、日付の代わりにその文字を出す（「それ以前」の行）
+  // Widget _holdingRow({required ToushiShintakuModel model, required TextStyle style, String? dateLabel}) {
+  //   return Row(
+  //     children: <Widget>[
+  //       // 日付の列の幅をそろえるため、「それ以前」も日付と同じ幅の場所に置く
+  //       SizedBox(width: 80, child: Text(dateLabel ?? _holdingDate(model), style: style)),
+  //       Expanded(
+  //         child: Text(_yen(model.shutokuSougaku), style: style, textAlign: TextAlign.right),
+  //       ),
+  //       Expanded(
+  //         child: Text(_yen(model.jikaHyoukagaku), style: style, textAlign: TextAlign.right),
+  //       ),
+  //     ],
+  //   );
+  // }
+
+  /// 保有データの日付（yyyy-MM-dd）
+  String _holdingDate(ToushiShintakuModel model) {
+    return '${model.year}-${model.month.padLeft(2, '0')}-${model.day.padLeft(2, '0')}';
+  }
+
+  /// 「20,106 円」のような文字から、数字だけを取り出す（数字が無いときは null）
+  int? _number(String value) {
+    return int.tryParse(value.replaceAll(RegExp('[^0-9-]'), ''));
+  }
+
+  // 開始日・終了日の行を出さなくなったので、今は使っていない
+  // /// 「20,106 円」のような文字を、数字だけ取り出して「20,106円」にそろえる（数字が無いときはそのまま）
+  // String _yen(String value) {
+  //   final int? number = int.tryParse(value.replaceAll(RegExp('[^0-9-]'), ''));
+  //   return (number == null) ? value : '${number.toCurrency()}円';
+  // }
 
   /// 支払方法をそろえる（「楽天キャッシュ」と「楽天ペイ残高」は、楽天側の都合で名前が変わっただけなので同じとみなす）
   String _normalizePayMethod(String payMethod) => (payMethod == '楽天キャッシュ') ? '楽天ペイ残高' : payMethod;

@@ -26,7 +26,9 @@ class ToushiShintakuModel {
       relationalId: (json['relational_id'] != null && json['relational_id'] != '')
           ? json['relational_id'].toString().toInt()
           : 0,
-      hoyuuSuuryou: json['hoyuu_suuryou'].toString().toInt(),
+      // 保有口数は「14,610 口」のように「,」と「口」が付いているので、数字だけを取り出す（前は 0 になっていた）
+      // hoyuuSuuryou: json['hoyuu_suuryou'].toString().toInt(),
+      hoyuuSuuryou: json['hoyuu_suuryou'].toString().replaceAll(RegExp('[^0-9]'), '').toInt(),
     );
   }
 
