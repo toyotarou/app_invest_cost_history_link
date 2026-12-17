@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../../const/accumulation_schedule_data.dart';
 import '../../extensions/extensions.dart';
+import '../../models/accumulation_schedule_model.dart';
 import '../../models/relational_id_model.dart';
 import '../../models/toushi_shintaku_history_model.dart';
 import '../../models/toushi_shintaku_model.dart';
@@ -149,6 +151,9 @@ class RelPurchaseHistoryAlert extends StatelessWidget {
                       ),
                       const SizedBox(height: 6),
                       Text(rel.fundName, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                      // 積立設定（accumulation_schedule_data.dart）の積立指定日。積立設定が無い（終わった）ものは出さない
+                      if (_scheduledDay() != null)
+                        Text('毎月${_scheduledDay()}日', style: const TextStyle(fontSize: 12, color: Colors.white)),
                       Text(rel.accountKind, style: const TextStyle(fontSize: 12, color: accountKindColor)),
                       const SizedBox(height: 4),
                       // 前は、支払方法と注文金額の組ごとに件数を出していた（押したカードの組だけを出すことにした）
@@ -495,6 +500,20 @@ class RelPurchaseHistoryAlert extends StatelessWidget {
   //   final int? number = int.tryParse(value.replaceAll(RegExp('[^0-9-]'), ''));
   //   return (number == null) ? value : '${number.toCurrency()}円';
   // }
+
+  /// このカードの積立設定の積立指定日（ファンド名・口座区分・積立金額・支払方法が同じ積立設定を探す。無ければ null）
+  int? _scheduledDay() {
+    for (final AccumulationScheduleModel schedule in accumulationScheduleData) {
+      if (schedule.fundName == rel.fundName &&
+          schedule.accountKind == rel.accountKind &&
+          schedule.orderPrice == rel.orderPrice &&
+          _normalizePayMethod(schedule.payMethod) == _normalizePayMethod(rel.payMethod)) {
+        return schedule.scheduledDay;
+      }
+    }
+
+    return null;
+  }
 
   /// 支払方法をそろえる（「楽天キャッシュ」と「楽天ペイ残高」は、楽天側の都合で名前が変わっただけなので同じとみなす）
   String _normalizePayMethod(String payMethod) => (payMethod == '楽天キャッシュ') ? '楽天ペイ残高' : payMethod;
